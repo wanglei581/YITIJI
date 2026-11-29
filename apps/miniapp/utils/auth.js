@@ -161,18 +161,64 @@ function sameJson(a, b) {
   }
 }
 
+/** 这份会话是不是这一位的：令牌与资料都得是。 */
+function belongsTo(data, memberId) {
+  return !!memberId && tokenSubject(data.token) === memberId
+    && (!data.user || String(data.user.id) === memberId);
+}
+
+/**
+ * 补签要续的是哪一位（会员号）；认不出就是空串，没有会员号就不补签。
+ *
+ * 不能现读 USER：JWT 过期时 getToken() 会先 clearSession()，令牌与资料一起没了。
+ * 所以会员号跟着补签资格记：登录时写下，过期清会话不动它，只有 logout() 撤销。
+ */
+function resigninMemberId() {
+  const memberId = storage.get(storage.KEYS.RESIGNIN_ELIGIBLE);
+  return typeof memberId === 'string' ? memberId : '';
+}
+
+/**
+ * 显式登录时把补签资格记成这一位，先于令牌与资料落盘。写完读回：没记上就撤掉旧的那一份；
+ * 确认不了已撤掉（删不掉，或这一格读不出来）返回 false，调用方不得再写新会话 ——
+ * 否则会话是这一位、资格却是上一位，过期后会续错人。
+ */
+function recordResigninMember(memberId) {
+  if (memberId && storage.set(storage.KEYS.RESIGNIN_ELIGIBLE, memberId) && resigninMemberId() === memberId) return true;
+  storage.remove(storage.KEYS.RESIGNIN_ELIGIBLE);
+  const left = storage.read(storage.KEYS.RESIGNIN_ELIGIBLE);
+  return left.ok && !left.found;
+}
+
+/**
+ * 冷启动对一次账：此时令牌与资料还没被 getToken() 清掉，是唯一问得出「刚才是谁」的时候。
+ *   - 旧版本的资格只记了 1：令牌与资料证明得了是同一位，就补记成这一位；
+ *   - 资格记的是另一位（上次登录只写成了一半）：撤掉，过期后重新登录。
+ */
+function settleResigninMember() {
+  const eligible = storage.get(storage.KEYS.RESIGNIN_ELIGIBLE);
+  const token = storage.get(storage.KEYS.TOKEN);
+  if (!eligible || !identityProven(token)) return;
+  const memberId = tokenSubject(token);
+  if (typeof eligible !== 'string') storage.set(storage.KEYS.RESIGNIN_ELIGIBLE, memberId);
+  else if (eligible !== memberId) storage.remove(storage.KEYS.RESIGNIN_ELIGIBLE);
+}
+settleResigninMember();
+
 /**
  * 保存后端下发的会话。data: { token, user }
  *
  * options.expectGeneration —— **在途补签专用**：代际仍等于该值才写入，且不推进代际
  * （同一个人续了一次签，不是换人）；代际已变说明这份成果属于一个已被顶掉的会话。
  * 不传 = 显式登录 / 换号：推进代际后写入，因此不能拿它顺手刷新用户资料。
+ * options.expectMember —— 同样是补签专用：要续的会员号。回来的不是这一位就一个字都不写。
  * @returns {boolean} 新会话是否真的可用（写进去、再读回来、且读回的就是刚写的那份）
  */
 function saveSession(data = {}, options = {}) {
   const expect = options.expectGeneration;
   const isResignin = expect !== undefined && expect !== null;
   if (isResignin && !isSameSession(expect)) return false;
+  if (isResignin && !belongsTo(data, options.expectMember)) return false;
 
   if (!isResignin) {
     // 先推进代际、先置撤销位，再落盘：在途补签即刻失效，且「新会话还没确认可用」
@@ -180,13 +226,11 @@ function saveSession(data = {}, options = {}) {
     bumpSessionGeneration();
     sessionRevoked = true;
     notifySessionChange('switching');
+    // 登录成功即取得补签资格，直到用户主动登出为止
+    if (data.token && !recordResigninMember(tokenSubject(data.token))) return false;
   }
 
-  if (data.token) {
-    storage.set(storage.KEYS.TOKEN, data.token);
-    // 登录成功即取得补签资格，直到用户主动登出为止
-    storage.set(storage.KEYS.RESIGNIN_ELIGIBLE, 1);
-  }
+  if (data.token) storage.set(storage.KEYS.TOKEN, data.token);
   if (data.user) storage.set(storage.KEYS.USER, data.user);
 
   // 写完读回：存不下的会话等于没有会话，对不上就维持 fail-closed
@@ -211,7 +255,7 @@ function saveSession(data = {}, options = {}) {
  */
 function canSilentResignin() {
   if (sessionRevoked) return false;
-  return !!storage.get(storage.KEYS.RESIGNIN_ELIGIBLE);
+  return !!resigninMemberId();
 }
 
 /** 用户主动登出：撤销会话与补签资格，并推进代际作废所有在途请求。 */
@@ -262,6 +306,7 @@ function wxLogin() {
 
 module.exports = {
   canSilentResignin,
+  resigninMemberId,
   logout,
   logoutIfSameSession,
   sessionGeneration,
