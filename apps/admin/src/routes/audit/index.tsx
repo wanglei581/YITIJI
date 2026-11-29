@@ -175,6 +175,7 @@ export default function AuditPage() {
           </button>
         )}
       </form>
+      <p className="-mt-2 mb-4 text-xs text-neutral-500">列表里的编号只显示尾号。点开一条日志，用「按此操作人筛选」「按此对象筛选」可以带入完整编号。</p>
 
       <Card className="overflow-hidden p-0">
         <div onClickCapture={(event) => {
@@ -195,7 +196,12 @@ export default function AuditPage() {
         />
         </div>
       </Card>
-      <AuditDetailDrawer record={selected} onClose={() => setSelected(null)} />
+      <AuditDetailDrawer
+        record={selected}
+        onClose={() => setSelected(null)}
+        onFilterActor={(row) => { setSelected(null); apply({ actorId: row.actorId ?? '' }) }}
+        onFilterTarget={(row) => { setSelected(null); apply({ targetType: row.targetType, targetId: row.targetId ?? '' }) }}
+      />
     </Page>
   )
 }

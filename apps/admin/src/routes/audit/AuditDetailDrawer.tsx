@@ -28,7 +28,17 @@ function PayloadValue({ value }: { value: unknown }) {
   return <span>{String(value)}</span>
 }
 
-export function AuditDetailDrawer({ record, onClose }: { record: AuditLogRecord | null; onClose: () => void }) {
+const FILTER_BUTTON = 'h-9 rounded-lg border border-neutral-200 bg-surface px-3 text-xs font-medium text-neutral-700 hover:bg-neutral-50'
+
+interface AuditDetailDrawerProps {
+  record: AuditLogRecord | null
+  onClose: () => void
+  /** 传了才显示「按此操作人筛选」「按此对象筛选」：列表和详情里的编号只显示尾号，完整编号靠这两个按钮带进筛选。 */
+  onFilterActor?: (record: AuditLogRecord) => void
+  onFilterTarget?: (record: AuditLogRecord) => void
+}
+
+export function AuditDetailDrawer({ record, onClose, onFilterActor, onFilterTarget }: AuditDetailDrawerProps) {
   const payload = record ? parseAuditPayload(record.payloadJson) : null
   const fields = record ? [
     ['日志编号', `尾号 ${record.id.slice(-6)}`, record.id],
@@ -50,6 +60,12 @@ export function AuditDetailDrawer({ record, onClose }: { record: AuditLogRecord 
           <dd title={title} className="mt-1 break-all text-sm text-neutral-800">{value}</dd>
         </div>)}
       </dl>
+      {record && ((onFilterActor && record.actorId) || (onFilterTarget && record.targetId)) && (
+        <div className="mt-4 flex flex-wrap gap-2">
+          {onFilterActor && record.actorId && <button type="button" onClick={() => onFilterActor(record)} className={FILTER_BUTTON}>按此操作人筛选</button>}
+          {onFilterTarget && record.targetId && <button type="button" onClick={() => onFilterTarget(record)} className={FILTER_BUTTON}>按此对象筛选</button>}
+        </div>
+      )}
       <h3 className="mb-3 mt-6 text-sm font-semibold">操作详情</h3>
       {payload?.invalid ? <p className="text-sm text-neutral-500">{invalidAuditPayloadText(payload.length)}</p> : payload && <PayloadValue value={payload.value} />}
     </Drawer>

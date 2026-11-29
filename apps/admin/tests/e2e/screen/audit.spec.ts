@@ -197,6 +197,26 @@ test('翻页后筛选条件还在；换了筛选回到第一页，每页条数�
   await expectLocation(page, '/audit', { actorId: 'a-1', targetType: 'file', pageSize: '10' })
 })
 
+test('详情里点「按此操作人筛选」「按此对象筛选」，把完整编号带进筛选；详情文字里不露完整编号', async ({ page }) => {
+  const requests = await setup(page)
+  const open = () => page.locator('tbody tr').getByRole('button', { name: '查看审计详情：查看用户详情' }).click()
+  const drawer = page.getByRole('dialog', { name: '审计日志详情' })
+  await expect(page.getByText('列表里的编号只显示尾号')).toBeVisible()
+  await open()
+  await expect(drawer).not.toContainText(actorId)
+  await expect(drawer).not.toContainText('cmu_target_654321')
+  await drawer.getByRole('button', { name: '按此操作人筛选' }).click()
+  await expect(drawer).toHaveCount(0)
+  await expect.poll(() => paramsOf(requests.at(-1))).toEqual({ actorId, limit: '20', offset: '0' })
+  await expect(page.locator('input[name="actorId"]')).toHaveValue(actorId)
+  await open()
+  await drawer.getByRole('button', { name: '按此对象筛选' }).click()
+  await expect.poll(() => paramsOf(requests.at(-1))).toEqual({ actorId, targetType: 'EndUser', targetId: 'cmu_target_654321', limit: '20', offset: '0' })
+  await expectLocation(page, '/audit', { actorId, targetType: 'EndUser', targetId: 'cmu_target_654321' })
+  await expect(page.locator('select[name="targetType"] option:checked')).toHaveText('用户')
+  await expect(page.locator('input[name="targetId"]')).toHaveValue('cmu_target_654321')
+})
+
 test('前进后退：地址栏回到旧条件，输入框和请求跟着回去', async ({ page }) => {
   const requests = await setup(page)
   const actor = page.locator('input[name="actorId"]')

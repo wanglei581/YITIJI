@@ -117,6 +117,23 @@ const translated = textOf(auditDrawer.AuditDetailDrawer({ record: { ...auditReco
 for (const word of ['概要', '统计', '最近动态', 'unknown_section', '正常', '已停用', '打印中', 'unknown_result']) if (!translated.includes(word)) fail(`详情中文与未知值回落缺少 ${word}`)
 for (const key of ['sections', 'fromStatus', 'toStatus', 'status', 'result']) for (const value of ['constructor', '__proto__', 'toString']) if (auditPresentation.sanitizeAuditValue(value, key) !== value) fail('未知范围/状态值不得命中对象原型')
 if (translated.includes('浏览器标识（User-Agent）')) fail('浏览器标识标签不能显示英文协议词')
+// 详情里的「按此操作人筛选」「按此对象筛选」：页面传了回调、记录有完整编号才出现；点一下把整条记录交给页面，按钮和详情文字里都不出现完整编号。
+const pickedRows = []
+const pickTree = auditDrawer.AuditDetailDrawer({ record: auditRecord, onClose: () => {}, onFilterActor: (row) => pickedRows.push(['actor', row.actorId]), onFilterTarget: (row) => pickedRows.push(['target', row.targetId]) })
+const pickText = textOf(pickTree)
+if (!pickText.includes('按此操作人筛选') || !pickText.includes('按此对象筛选') || pickText.includes(auditRecord.actorId) || pickText.includes(auditRecord.targetId)) fail('审计详情应有按操作人、按对象筛选的按钮，且文字里不露完整编号')
+for (const label of ['按此操作人筛选', '按此对象筛选']) findTree(pickTree, (node) => node.type === 'button' && textOf(node) === label)?.props.onClick()
+if (JSON.stringify(pickedRows) !== JSON.stringify([['actor', auditRecord.actorId], ['target', auditRecord.targetId]])) fail('点按钮应把这条记录的完整操作人编号、对象编号交给页面')
+if (/按此(操作人|对象)筛选/.test(textOf(auditDrawer.AuditDetailDrawer({ record: auditRecord, onClose: () => {} })))) fail('页面没传筛选回调时，详情不应出现筛选按钮')
+for (const [ids, shown, hidden] of [
+  [{ actorId: null }, '按此对象筛选', '按此操作人筛选'],
+  [{ targetId: null }, '按此操作人筛选', '按此对象筛选'],
+  [{ actorId: null, targetId: null }, null, null],
+]) {
+  const text = textOf(auditDrawer.AuditDetailDrawer({ record: { ...auditRecord, ...ids }, onClose: () => {}, onFilterActor: () => {}, onFilterTarget: () => {} }))
+  if (shown && !text.includes(shown)) fail(`记录有对应的完整编号时应显示「${shown}」`)
+  if (hidden ? text.includes(hidden) : /按此(操作人|对象)筛选/.test(text)) fail('记录缺少操作人编号或对象编号时，不显示对应的筛选按钮')
+}
 const auditPage = readFileSync(join(adminRoot, 'src/routes/audit/index.tsx'), 'utf8')
 if (!auditPage.includes('getAuditActionLabel(value)') || !auditPage.includes('auditColumns(setSelected)') || !auditPage.includes('record={selected}')) fail('审计页必须挂接中文筛选、可打开的列定义和详情抽屉')
 // 筛选条件的拼装（含起止时间转 ISO）在 auditFilters.ts，页面只管输入框和地址栏，所以 ISO 的检查读它。
