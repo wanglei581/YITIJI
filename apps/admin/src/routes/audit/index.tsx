@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import { Card, ConsoleTable } from '@ai-job-print/ui'
 import { RefreshCwIcon } from 'lucide-react'
 import { Page } from '../Page'
@@ -8,54 +9,69 @@ import { auditColumns } from './auditColumns'
 import { AuditDetailDrawer } from './AuditDetailDrawer'
 import { getAuditActionLabel } from '../../lib/auditActionLabels'
 import { API_MODE } from '../../services/api/client'
+import {
+  AUDIT_ACTION_FILTERS, EMPTY_AUDIT_FILTERS, auditFiltersKey, auditTargetTypeOptions, buildAuditQuery,
+  hasAuditFilters, parseAuditFilters, withAuditFilters, type AuditFilterValues,
+} from './auditFilters'
 
-const ACTION_FILTERS = ['', 'auth.password_login', 'auth.sms_login', 'admin.user.detail.view', 'admin.user.disable', 'print_job.create', 'order.mark_paid', 'resume.diagnosis_exported', 'file.delete', 'file.cleanup_expired', 'job_ai_session.cleanup_expired', 'ai_resume_result.cleanup_expired', 'job.review', 'job.publish', 'job.import', 'fair.review', 'fair.publish', 'data_source.create', 'data_source.toggle', 'org.update', 'org.self_profile_update']
-
-// 把 datetime-local 值(本地时区)转成 ISO,供后端 startAt/endAt 用
-function toIso(localValue: string): string | undefined {
-  if (!localValue) return undefined
-  const d = new Date(localValue)
-  return isNaN(d.getTime()) ? undefined : d.toISOString()
-}
+const CONTROL = 'h-9 w-full min-w-0 rounded-lg border border-neutral-200 bg-surface px-2 text-sm text-neutral-700 focus:border-primary-300 focus:outline-none'
+const FIELD = 'flex min-w-0 flex-col gap-1 text-xs text-neutral-500'
 
 export default function AuditPage() {
+  const [searchParams, setSearchParams] = useSearchParams()
   const { page, pageSize, setPage, setPageSize } = useTableState(20)
   const [selected, setSelected] = useState<AuditLogRecord | null>(null)
-  const [action, setAction] = useState('')
-  const [startAt, setStartAt] = useState('')
-  const [endAt, setEndAt] = useState('')
+
+  // 筛选条件以地址栏为准：刷新、前进后退、转发链接都不丢。
+  // 文字框里还没点「查询」的内容只留在 draft；地址栏里的条件一变（含清除、前进后退），draft 跟着重置。
+  const filters = useMemo(() => parseAuditFilters(searchParams), [searchParams])
+  const filtersKey = auditFiltersKey(filters)
+  const [draft, setDraft] = useState<AuditFilterValues>(filters)
+  const [draftKey, setDraftKey] = useState(filtersKey)
+  if (draftKey !== filtersKey) {
+    setDraftKey(filtersKey)
+    setDraft(filters)
+  }
 
   const [items, setItems] = useState<AuditLogRecord[]>([])
   const [total, setTotal] = useState(0)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState(false)
 
+  const query = useMemo(() => buildAuditQuery(filters, page, pageSize), [filters, page, pageSize])
+  const requestSeq = useRef(0)
   const load = useCallback(() => {
+    // 条件改得快时，只认最后一次请求的结果，免得旧结果盖掉新结果。
+    const seq = ++requestSeq.current
     setLoading(true)
     setError(false)
-    getAuditLogs({
-      action: action || undefined,
-      startAt: toIso(startAt),
-      endAt: toIso(endAt),
-      limit: pageSize,
-      offset: (page - 1) * pageSize,
-    })
+    getAuditLogs(query)
       .then((res) => {
+        if (seq !== requestSeq.current) return
         setItems(res.items)
         setTotal(res.total)
       })
-      .catch(() => setError(true))
-      .finally(() => setLoading(false))
-  }, [action, startAt, endAt, page, pageSize])
+      .catch(() => { if (seq === requestSeq.current) setError(true) })
+      .finally(() => { if (seq === requestSeq.current) setLoading(false) })
+  }, [query])
 
   useEffect(() => { load() }, [load])
 
-  const resetFilters = () => {
-    setAction('')
-    setStartAt('')
-    setEndAt('')
-    setPage(1)
+  // 下拉和时间一改就生效（沿用原来的做法），并把文字框里已填的一起带上；回到第一页。
+  const apply = (patch: Partial<AuditFilterValues>) => {
+    const next = { ...draft, ...patch }
+    setDraft(next)
+    setSearchParams(withAuditFilters(searchParams, next))
   }
+  const edit = (patch: Partial<AuditFilterValues>) => setDraft({ ...draft, ...patch })
+  const submit = (event: FormEvent) => {
+    event.preventDefault()
+    const next = withAuditFilters(searchParams, draft)
+    // 条件和页码都没变时，「查询」就是再查一次。
+    if (next.toString() === searchParams.toString()) load()
+    else setSearchParams(next)
+  }
+  const resetFilters = () => apply(EMPTY_AUDIT_FILTERS)
 
   return (
     <Page
@@ -71,44 +87,94 @@ export default function AuditPage() {
       }
     >
       {/* 筛选栏 */}
-      <div lang="zh-CN" className="mb-4 grid min-w-0 grid-cols-1 gap-3 sm:flex sm:flex-wrap sm:items-end">
-        <label className="flex min-w-0 flex-col gap-1 text-xs text-neutral-500">
+      <form lang="zh-CN" onSubmit={submit} className="mb-4 grid min-w-0 grid-cols-1 gap-3 sm:flex sm:flex-wrap sm:items-end">
+        <label className={FIELD}>
           动作
           <select
-            value={action}
-            onChange={(e) => { setAction(e.target.value); setPage(1) }}
-            className="h-9 w-full min-w-0 rounded-lg border border-neutral-200 bg-surface px-2 text-sm text-neutral-700 focus:border-primary-300 focus:outline-none sm:w-44"
+            name="action"
+            value={draft.action}
+            onChange={(e) => apply({ action: e.target.value, customAction: '' })}
+            className={`${CONTROL} sm:w-44`}
           >
-            {ACTION_FILTERS.map((value) => <option key={value} value={value}>{value ? getAuditActionLabel(value) : '全部动作'}</option>)}
+            {AUDIT_ACTION_FILTERS.map((value) => <option key={value} value={value}>{value ? getAuditActionLabel(value) : '全部动作'}</option>)}
           </select>
         </label>
-        <label className="flex min-w-0 flex-col gap-1 text-xs text-neutral-500">
+        <label className={FIELD}>
+          自己填动作名
+          <input
+            type="text" name="customAction" maxLength={120} autoComplete="off" spellCheck={false}
+            value={draft.customAction}
+            onChange={(e) => edit({ customAction: e.target.value })}
+            placeholder="填了就以它为准"
+            className={`${CONTROL} sm:w-44`}
+          />
+        </label>
+        <label className={FIELD}>
+          操作人编号
+          <input
+            type="text" name="actorId" maxLength={120} autoComplete="off" spellCheck={false}
+            value={draft.actorId}
+            onChange={(e) => edit({ actorId: e.target.value })}
+            placeholder="完整编号，不是尾号"
+            className={`${CONTROL} sm:w-48`}
+          />
+        </label>
+        <label className={FIELD}>
+          对象类型
+          <select
+            name="targetType"
+            value={draft.targetType}
+            onChange={(e) => apply({ targetType: e.target.value })}
+            className={`${CONTROL} sm:w-36`}
+          >
+            <option value="">全部对象类型</option>
+            {auditTargetTypeOptions(draft.targetType).map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
+          </select>
+        </label>
+        <label className={FIELD}>
+          对象编号
+          <input
+            type="text" name="targetId" maxLength={120} autoComplete="off" spellCheck={false}
+            value={draft.targetId}
+            onChange={(e) => edit({ targetId: e.target.value })}
+            placeholder="完整编号，不是尾号"
+            className={`${CONTROL} sm:w-48`}
+          />
+        </label>
+        <label className={FIELD}>
           起始时间（年/月/日 时:分，北京时间）
           <input
-            type="datetime-local"
-            value={startAt}
-            onChange={(e) => { setStartAt(e.target.value); setPage(1) }}
-            className="h-9 w-full min-w-0 rounded-lg border border-neutral-200 bg-surface px-2 text-sm text-neutral-700 focus:border-primary-300 focus:outline-none"
+            type="datetime-local" name="startAt"
+            value={draft.startAt}
+            onChange={(e) => apply({ startAt: e.target.value })}
+            className={CONTROL}
           />
         </label>
-        <label className="flex min-w-0 flex-col gap-1 text-xs text-neutral-500">
+        <label className={FIELD}>
           结束时间（年/月/日 时:分，北京时间）
           <input
-            type="datetime-local"
-            value={endAt}
-            onChange={(e) => { setEndAt(e.target.value); setPage(1) }}
-            className="h-9 w-full min-w-0 rounded-lg border border-neutral-200 bg-surface px-2 text-sm text-neutral-700 focus:border-primary-300 focus:outline-none"
+            type="datetime-local" name="endAt"
+            value={draft.endAt}
+            onChange={(e) => apply({ endAt: e.target.value })}
+            className={CONTROL}
           />
         </label>
-        {(action || startAt || endAt) && (
+        <button
+          type="submit"
+          className="h-9 rounded-lg bg-primary-600 px-4 text-sm font-medium text-white hover:bg-primary-700"
+        >
+          查询
+        </button>
+        {(hasAuditFilters(draft) || hasAuditFilters(filters)) && (
           <button
+            type="button"
             onClick={resetFilters}
             className="h-9 rounded-lg px-3 text-xs font-medium text-neutral-500 hover:bg-neutral-100"
           >
             清除筛选
           </button>
         )}
-      </div>
+      </form>
 
       <Card className="overflow-hidden p-0">
         <div onClickCapture={(event) => {
@@ -123,7 +189,7 @@ export default function AuditPage() {
         }}>
         <ConsoleTable items={items} columns={auditColumns(setSelected)}
           loading={loading} error={error ? { message: '日志加载失败，请稍后重试', onRetry: load } : null}
-          empty={{ title: '暂无审计日志', description: action || startAt || endAt ? '当前筛选条件下没有记录' : undefined }}
+          empty={{ title: '暂无审计日志', description: hasAuditFilters(filters) ? '当前筛选条件下没有记录' : undefined }}
           total={total} page={page} pageSize={pageSize} onPageChange={setPage}
           onPageSizeChange={(s) => { setPageSize(s); setPage(1) }}
         />

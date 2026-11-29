@@ -119,16 +119,33 @@ for (const key of ['sections', 'fromStatus', 'toStatus', 'status', 'result']) fo
 if (translated.includes('浏览器标识（User-Agent）')) fail('浏览器标识标签不能显示英文协议词')
 const auditPage = readFileSync(join(adminRoot, 'src/routes/audit/index.tsx'), 'utf8')
 if (!auditPage.includes('getAuditActionLabel(value)') || !auditPage.includes('auditColumns(setSelected)') || !auditPage.includes('record={selected}')) fail('审计页必须挂接中文筛选、可打开的列定义和详情抽屉')
-if (!auditPage.includes('lang="zh-CN"') || !auditPage.includes('年/月/日 时:分') || !auditPage.includes('d.toISOString()')) fail('审计日期筛选需中文区域与格式提示，保持 ISO 查询')
+// 筛选条件的拼装（含起止时间转 ISO）在 auditFilters.ts，页面只管输入框和地址栏，所以 ISO 的检查读它。
+const auditFilterSource = readFileSync(join(adminRoot, 'src/routes/audit/auditFilters.ts'), 'utf8')
+if (!auditPage.includes('lang="zh-CN"') || !auditPage.includes('年/月/日 时:分') || !auditFilterSource.includes('d.toISOString()')) fail('审计日期筛选需中文区域与格式提示，保持 ISO 查询')
+const auditFilters = runFile('apps/admin/src/routes/audit/auditFilters.ts', { '../../lib/auditActionLabels': auditLabels })
+const isoQuery = auditFilters.buildAuditQuery({ ...auditFilters.EMPTY_AUDIT_FILTERS, startAt: '2026-11-29T09:30', endAt: '2026-11-29T18:00' }, 1, 20)
+if (isoQuery.startAt !== new Date('2026-11-29T09:30').toISOString() || isoQuery.endAt !== new Date('2026-11-29T18:00').toISOString()) fail('审计起止时间必须以 ISO 传给接口')
 // 真实页面的捕获事件覆盖单元格按钮，选中后阻止冒泡；清除选区正常放行。
 let selectionText = ''
 const browserGlobals = { window: { getSelection: () => ({ toString: () => selectionText }) } }
+const emptyAuditFilters = auditFilters.parseAuditFilters(new URLSearchParams())
 const auditPageModule = runFile('apps/admin/src/routes/audit/index.tsx', {
-  ...common, react: hooks([null, '', '', '', [auditRecord], 1, false, false]),
+  // useState 依次取：详情选中项、筛选草稿、草稿对应的地址栏条件、列表、总数、加载中、加载失败
+  ...common, react: { ...hooks([null, emptyAuditFilters, auditFilters.auditFiltersKey(emptyAuditFilters), [auditRecord], 1, false, false]), useMemo: (fn) => fn() },
+  'react-router-dom': { useSearchParams: () => [new URLSearchParams(), () => {}] },
   '../components/DataTable': { useTableState: () => ({ page: 1, pageSize: 20 }) },
-  '../../services/api/audit': {}, './auditColumns': auditTable, './AuditDetailDrawer': auditDrawer,
+  '../../services/api/audit': {}, './auditColumns': auditTable, './AuditDetailDrawer': auditDrawer, './auditFilters': auditFilters,
   '../../lib/auditActionLabels': auditLabels, '../../services/api/client': { API_MODE: 'http' },
 }, '', browserGlobals)
+const auditPageTree = auditPageModule.default()
+// 筛选栏真实渲染：新增的输入框都在，「谁看过什么」三项显示中文名，不把内部动作名和对象类型名露给运营。
+const auditPageText = textOf(auditPageTree)
+for (const word of ['动作', '自己填动作名', '操作人编号', '对象类型', '对象编号', '全部对象类型', '用户反馈', '隐私权利申请', '查询', '访问文件', '管理员访问文件', '查看反馈联系手机']) {
+  if (!auditPageText.includes(word)) fail(`审计筛选栏缺少「${word}」`)
+}
+for (const code of ['file.get_signed_url', 'file.admin_access', 'feedback.contact_phone_revealed', 'EndUser', 'FeedbackTicket', 'print_task']) {
+  if (auditPageText.includes(code)) fail(`审计筛选栏不得露出内部名 ${code}`)
+}
 function findTree(node, predicate) {
   if (!node || typeof node !== 'object') return null
   if (Array.isArray(node)) return node.map((item) => findTree(item, predicate)).find(Boolean) ?? null
@@ -147,7 +164,7 @@ const privacyPopulatedModule = runFile('apps/admin/src/routes/privacy-requests/i
 }, '', browserGlobals)
 if (!textOf(privacyPopulatedModule.default()).replace(/\s+/g, '').includes('当前页1条')) fail('隐私请求有数据时保留原游标栏')
 if (textOf(privacyEmptyTree).includes('当前页')) fail('隐私请求空列表不得显示游标栏')
-for (const tree of [auditPageModule.default(), privacyEmptyTree]) {
+for (const tree of [auditPageTree, privacyEmptyTree]) {
   const wrapper = findTree(tree, (node) => typeof node.props?.onClickCapture === 'function')
   if (!wrapper) { fail('审计及隐私表格须捕获点击，保护选中的文字'); continue }
   for (const selected of ['', '所选文字']) {
