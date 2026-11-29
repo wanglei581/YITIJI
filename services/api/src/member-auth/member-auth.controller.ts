@@ -176,7 +176,7 @@ export class MemberAuthController {
   @Post('auth/wx-resignin')
   @Throttle({ default: { ttl: 60_000, limit: 10 } })
   async wxResignin(@Body() dto: WxMiniappResigninDto): Promise<ApiResponse<MemberLoginResult>> {
-    return ApiResponse.ok(await this.service.wxResignin(dto.code))
+    return ApiResponse.ok(await this.service.wxResignin(dto.code, dto.expectedEndUserId))
   }
 
   /** 已登录会员为数据导出/账号注销等敏感动作发送二次验证短信。 */
