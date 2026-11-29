@@ -651,7 +651,7 @@ function tornStore(failingKey, mode) {
   const user = store.get('zyd_user')
   assert.ok(token && user, '前提：两格都还有值')
   assert.notEqual(subjectOf(token), String(user.id), '前提：盘上两格分属两个人')
-  assert.equal(store.get('resignin_eligible'), 1, '前提：补签资格仍在')
+  assert.equal(store.get('resignin_eligible'), USER_B.id, '前提：补签资格仍在，记的是后登录的这一位')
   return store
 }
 

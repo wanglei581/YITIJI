@@ -55,6 +55,8 @@ function staleSessionError() {
 /**
  * @param {number} generation 发起这次补签的请求**出发时**的会话代际:
  *   带着它走完全程,才能在每个落点上认出「这还是同一个人吗」。
+ *   代际只认得出本机这一侧换没换人;服务端是按微信找账号的,找到的是不是这一位,
+ *   靠请求里的会员号(服务端不符就拒)和写入前的核对(saveSession 的 expectMember)认。
  */
 function silentResignin(generation) {
   // single-flight **按代际绑定**:同代并发 401 只触发一次 wx.login(微信 code 一次性,
@@ -62,6 +64,7 @@ function silentResignin(generation) {
   if (resigninInflight && resigninInflight.generation === generation) return resigninInflight.promise;
 
   const flight = { generation, promise: null };
+  const memberId = auth.resigninMemberId();
   // 只清自己那一次:旧飞行晚到时若无条件清空,会把之后新建的飞行一起抹掉。
   const done = () => { if (resigninInflight === flight) resigninInflight = null; };
   flight.promise = new Promise((resolve, reject) => {
@@ -75,22 +78,27 @@ function silentResignin(generation) {
       if (!auth.isSameSession(generation)) throw staleSessionError();
       return rawRequest('/member/auth/wx-resignin', {
         method: 'POST',
-        data: { code },
+        data: { code, expectedEndUserId: memberId },
         needAuth: false,
       });
     })
     .then((res) => {
       const token = res && res.token;
       if (!token) throw makeError('续签未返回 token', -1);
-      // 代际校验在 saveSession 内部与写入一起完成(先查后写会留下一个窗口)。
-      // 返回 false = 换人了,或没能写进去再读回来,两种都按补签失败处理。
-      if (!auth.saveSession({ token, user: res.user }, { expectGeneration: generation })) {
+      // 代际与会员号的校验在 saveSession 内部与写入一起完成(先查后写会留下一个窗口)。
+      // 返回 false = 换人了、回来的不是这一位,或没能写进去再读回来,都按补签失败处理。
+      if (!auth.saveSession({ token, user: res.user }, { expectGeneration: generation, expectMember: memberId })) {
         throw staleSessionError();
       }
       done();
       return token;
     })
-    .catch((e) => { done(); throw e; });
+    .catch((e) => {
+      done();
+      // 400 = 服务端还不认补签请求里的会员号。那句「提交内容有误」说的不是用户提交的东西,不往外抛:
+      // 不带业务码,调用方就抛回原来那个 401,按登录已失效走。
+      throw e && e.statusCode === 400 ? makeError('补签请求被服务端拒收', 400) : e;
+    });
 
   resigninInflight = flight;
   return flight.promise;
