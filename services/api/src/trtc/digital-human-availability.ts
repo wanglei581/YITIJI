@@ -50,8 +50,8 @@ export async function digitalHumanVerdict(
   const gap = trtcConfigGap(env)
   if (gap) return { refusal: gap.http, capabilityReason: gap.capabilityReason }
   try {
-    const { llmConfig, ttsConfig } = buildTrtcSessionDelegatedConfigs(env)
-    assertTrtcDelegatedEndpoints(llmConfig, ttsConfig)
+    const { llmConfig, ttsConfig, llmProxy } = buildTrtcSessionDelegatedConfigs(env)
+    assertTrtcDelegatedEndpoints(llmConfig, ttsConfig, llmProxy)
   } catch (error) {
     if (error instanceof AiEndpointNotAllowedError) return endpointNotAllowed()
     throw error

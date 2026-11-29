@@ -5,11 +5,13 @@ import { randomUUID } from 'node:crypto'
 import { TrtcSessionRegistry, readTrtcMaxSessionSeconds } from './trtc-session-registry.service'
 import { genUserSig } from './usersig.util'
 import { callTencentApi } from './tencent-api.util'
-import { assertTrtcDelegatedEndpoints } from './trtc-delegated-endpoints'
+import { assertTrtcDelegatedEndpoints, type TrtcLlmProxyDelegation } from './trtc-delegated-endpoints'
 import { AiEndpointNotAllowedError } from '../common/outbound/ai-endpoint-allowlist'
 import { llmEndpointNotAllowedError } from '../ai/llm/llm-failure'
 import { withAiSafety } from '../ai/llm/ai-prompt-safety'
 import { guardTrtcLlmConfigJson } from './trtc-llm-safety'
+import { trtcLlmProxyEnabled, trtcLlmProxyKey, trtcLlmProxyOrigin, trtcLlmProxyTencentTimeoutSeconds } from './trtc-llm-proxy.config'
+import { TRTC_LLM_MAX_TOKENS, TRTC_LLM_PROXY_PATH, type TrtcLlmUpstream } from './trtc-llm-proxy.service'
 import {
   DEFAULT_FORBIDDEN_WORDS,
   DEFAULT_ROLE_SCOPE,
@@ -37,10 +39,19 @@ export function readXiaoqingVoiceType(env: NodeJS.ProcessEnv = process.env): num
   return envNumber('TRTC_TTS_VOICE', 1008, env)
 }
 
-function envForbiddenWords(primaryName: string, fallbackName: string): string[] {
-  const raw = process.env[primaryName] || process.env[fallbackName]
+function envForbiddenWords(primaryName: string, fallbackName: string, env: NodeJS.ProcessEnv): string[] {
+  const raw = env[primaryName] || env[fallbackName]
   if (!raw) return DEFAULT_FORBIDDEN_WORDS
   return normalizeForbiddenWords(raw.split(/[,，\n]/))
+}
+
+/** 数字人的人设、角色范围与禁用词。建会话下发提示词和转发检查用同一份。 */
+export function readTrtcPromptConfig(env: NodeJS.ProcessEnv = process.env) {
+  return {
+    systemPrompt: env['TRTC_SYSTEM_PROMPT'] || TRTC_DEFAULT_SYSTEM_PROMPT,
+    roleScope: env['TRTC_ROLE_SCOPE'] || env['AI_ASSISTANT_ROLE_SCOPE'] || DEFAULT_ROLE_SCOPE,
+    forbiddenWords: envForbiddenWords('TRTC_FORBIDDEN_WORDS', 'AI_ASSISTANT_FORBIDDEN_WORDS', env),
+  }
 }
 
 export interface TrtcLlmConfigInput {
@@ -107,23 +118,77 @@ function buildTrtcTtsConfig(secretId: string, cloudKey: string, env: NodeJS.Proc
   throw new ServiceUnavailableException({ error: unsupported?.http ?? { code: 'AI_NOT_CONFIGURED', message: `不支持的 TRTC_TTS_TYPE: ${ttsType}，请使用 tencent 或 TRTC_TTS_CONFIG_JSON` } })
 }
 
-/**
- * 建会话交给腾讯云代调的两段配置。可用判断必须用这一份，再交给同一个
- * assertTrtcDelegatedEndpoints，避免「能力表放行、真打电话被地址拒绝」。
- */
-export function buildTrtcSessionDelegatedConfigs(env: NodeJS.ProcessEnv = process.env): { llmConfig: string; ttsConfig: string } {
-  const secretId = env['TENCENT_SECRET_ID'] ?? ''
-  const cloudKey = env['TENCENT_SECRET_KEY'] ?? ''
+/** 直连时交给腾讯云的模型配置。转发打开后它不再下发，只由我们自己照着去调上游。 */
+function buildTrtcDirectLlmConfigJson(env: NodeJS.ProcessEnv): string {
   const llmApiKey = env['TRTC_LLM_API_KEY'] ?? ''
   const llmModel = env['TRTC_LLM_MODEL'] ?? 'deepseek-v4-flash'
   const llmType = env['TRTC_LLM_TYPE'] ?? 'openai'
   const llmApiUrl = env['TRTC_LLM_API_URL'] ?? 'https://api.deepseek.com/v1/chat/completions'
   const systemPrompt = env['TRTC_SYSTEM_PROMPT'] || TRTC_DEFAULT_SYSTEM_PROMPT
-  const llmConfig = buildTrtcLlmConfigJson(
+  return buildTrtcLlmConfigJson(
     { llmType, model: llmModel, apiKey: llmApiKey, apiUrl: llmApiUrl, systemPrompt },
     env['TRTC_LLM_CONFIG_JSON'],
   )
-  return { llmConfig, ttsConfig: buildTrtcTtsConfig(secretId, cloudKey, env) }
+}
+
+/**
+ * 转发打开时交给腾讯云的模型配置：地址是我们自己的转发端点，密钥是转发密钥，模型密钥不再发出去。
+ * 只挑这几项、不整份照搬 —— 覆盖 JSON 里的其它字段（第二个地址、ExtraBody、MetaInfo）由我们自己
+ * 调上游时处理，不该再交给腾讯云。解析不了就原样返回，由随后的地址核对拒绝。
+ */
+function toProxiedLlmConfigJson(directLlmConfig: string, url: string | null, env: NodeJS.ProcessEnv): string {
+  let direct: Record<string, unknown>
+  try { direct = JSON.parse(directLlmConfig) as Record<string, unknown> } catch { return directLlmConfig }
+  if (!direct || typeof direct !== 'object') return directLlmConfig
+  return JSON.stringify({
+    LLMType:      direct['LLMType'],
+    Model:        direct['Model'],
+    APIKey:       trtcLlmProxyKey(env),
+    APIUrl:       url ?? '',
+    SystemPrompt: direct['SystemPrompt'],
+    History:      direct['History'],
+    Streaming:    direct['Streaming'],
+    UserMessages: direct['UserMessages'],
+    Timeout:      trtcLlmProxyTencentTimeoutSeconds(env),
+  })
+}
+
+/**
+ * 建会话交给腾讯云代调的两段配置。可用判断必须用这一份，再交给同一个
+ * assertTrtcDelegatedEndpoints，避免「能力表放行、真打电话被地址拒绝」。
+ * 转发关着时 llmConfig 就是直连那一份，一个字节不变，llmProxy 是 null。
+ */
+export function buildTrtcSessionDelegatedConfigs(
+  env: NodeJS.ProcessEnv = process.env,
+): { llmConfig: string; ttsConfig: string; llmProxy: TrtcLlmProxyDelegation | null } {
+  const secretId = env['TENCENT_SECRET_ID'] ?? ''
+  const cloudKey = env['TENCENT_SECRET_KEY'] ?? ''
+  const direct = buildTrtcDirectLlmConfigJson(env)
+  const ttsConfig = buildTrtcTtsConfig(secretId, cloudKey, env)
+  if (!trtcLlmProxyEnabled(env)) return { llmConfig: direct, ttsConfig, llmProxy: null }
+  const origin = trtcLlmProxyOrigin(env)
+  const url = origin ? `${origin}${TRTC_LLM_PROXY_PATH}` : null
+  return { llmConfig: toProxiedLlmConfigJson(direct, url, env), ttsConfig, llmProxy: { url, upstreamLlmConfig: direct } }
+}
+
+/**
+ * 转发打开后我们自己去调的上游：地址、密钥、型号、提示词、采样参数都从直连那一份里取，不另立配置。
+ * 提示词经 guardTrtcLlmConfigJson 补齐公共安全与语音约束，与直连时下发的是同一段。
+ */
+export function resolveTrtcLlmUpstream(env: NodeJS.ProcessEnv = process.env): TrtcLlmUpstream {
+  const config = JSON.parse(guardTrtcLlmConfigJson(buildTrtcDirectLlmConfigJson(env), readTrtcPromptConfig(env))) as Record<string, unknown>
+  const text = (key: string): string => { const value = config[key]; return typeof value === 'string' ? value.trim() : '' }
+  const temperature = config['Temperature']
+  const maxTokens = config['MaxTokens']
+  return {
+    url: text('APIUrl'),
+    apiKey: text('APIKey'),
+    model: text('Model'),
+    systemPrompt: text('SystemPrompt'),
+    ...(typeof temperature === 'number' ? { temperature } : {}),
+    maxTokens: typeof maxTokens === 'number' && maxTokens > 0 ? Math.min(maxTokens, TRTC_LLM_MAX_TOKENS) : TRTC_LLM_MAX_TOKENS,
+    extraBody: (config['ExtraBody'] ?? {}) as Record<string, unknown>,
+  }
 }
 
 export interface StartSessionResult {
@@ -248,14 +313,10 @@ export class TrtcService implements OnModuleInit, OnModuleDestroy {
       throw new ServiceUnavailableException({ error: missingKey?.http ?? { code: 'AI_NOT_CONFIGURED', message: 'LLM API Key 未配置（TRTC_LLM_API_KEY）' } })
     }
 
-    const promptConfig = {
-      systemPrompt: process.env['TRTC_SYSTEM_PROMPT'] || TRTC_DEFAULT_SYSTEM_PROMPT,
-      roleScope: process.env['TRTC_ROLE_SCOPE'] || process.env['AI_ASSISTANT_ROLE_SCOPE'] || DEFAULT_ROLE_SCOPE,
-      forbiddenWords: envForbiddenWords('TRTC_FORBIDDEN_WORDS', 'AI_ASSISTANT_FORBIDDEN_WORDS'),
-    }
+    const promptConfig = readTrtcPromptConfig()
 
     // 与可用判断同一份拼装。地址校验仍在下面的 try 里、腾讯请求之前。
-    const { llmConfig, ttsConfig } = buildTrtcSessionDelegatedConfigs()
+    const { llmConfig, ttsConfig, llmProxy } = buildTrtcSessionDelegatedConfigs()
 
     const payload = {
       SessionId:  sessionId,
@@ -285,7 +346,7 @@ export class TrtcService implements OnModuleInit, OnModuleDestroy {
       expiresAt: startedAt + maxSessionSeconds * 1000, taskId: null, stopped: false }
     try {
       // 交给腾讯云代调的模型 / 语音合成地址先过出站白名单：不在单内就不调腾讯云、不建房。
-      assertTrtcDelegatedEndpoints(llmConfig, ttsConfig)
+      assertTrtcDelegatedEndpoints(llmConfig, ttsConfig, llmProxy)
       payload.LLMConfig = guardTrtcLlmConfigJson(llmConfig, promptConfig)
       await this.sessions.reserve(record) // Redis 不可用时不向腾讯发起计费请求。
       const resp = await callTencentApi<{ TaskId: string }>({
@@ -301,7 +362,8 @@ export class TrtcService implements OnModuleInit, OnModuleDestroy {
         await this.stopCloudSession(resp.TaskId, region)
         throw error
       }
-      this.logger.log(`AI 会话已启动 room=${roomId} task=${resp.TaskId}`)
+      // 带 llm=proxy 的这一场，每句话都经过转发检查；没带的是腾讯云直接调模型，日志与以前一样。
+      this.logger.log(`AI 会话已启动 room=${roomId} task=${resp.TaskId}${llmProxy ? ' llm=proxy' : ''}`)
       return { sdkAppId, userId, userSig, roomId, taskId: resp.TaskId, maxSessionSeconds, expiresAt: new Date(record.expiresAt).toISOString() }
     } catch (err: unknown) {
       // 地址未通过出站白名单（代调地址或腾讯云主机）：一个请求都没发，如实报 503，不报成 500。
