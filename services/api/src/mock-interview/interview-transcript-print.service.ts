@@ -3,7 +3,7 @@ import { createHash, timingSafeEqual } from 'crypto'
 import { PrismaService } from '../prisma/prisma.service'
 import { AuditService } from '../audit/audit.service'
 import { FilesService } from '../files/files.service'
-import { PRINT_ARTIFACT_URL_TTL_MS, signFileUrl } from '../files/signing'
+import { PRINT_ARTIFACT_URL_TTL_MS, TAKEAWAY_URL_MAX_TTL_SECONDS, signFileUrl } from '../files/signing'
 import { interviewReportDisplayDate, type InterviewRequester } from './mock-interview.service'
 import { PRACTICE_SHEET_INTERVIEWER_LABEL } from './interview-practice-sheet'
 import { InterviewTranscriptPdfService } from './interview-transcript-pdf.service'
@@ -137,6 +137,7 @@ export class InterviewTranscriptPrintService {
       uploaderId: null,
       endUserId: session.endUserId,
       createdBy: 'mock_interview_transcript',
+      downloadUrlMaxTtlSeconds: TAKEAWAY_URL_MAX_TTL_SECONDS,
     })
     await this.audit.write({
       actorId: null,

@@ -1,6 +1,6 @@
 {
   "api": {
-    "endpointCount": 710,
+    "endpointCount": 713,
     "endpoints": [
       {
         "controller": "services/api/src/benefit-activities/benefit-activities.controller.ts",
@@ -2809,6 +2809,25 @@
         ]
       },
       {
+        "controller": "services/api/src/admin-internal-accounts/admin-internal-accounts.controller.ts",
+        "handler": "AdminInternalAccountsController.search",
+        "method": "POST",
+        "models": [
+          "AuditLog",
+          "User"
+        ],
+        "path": "/api/v1/admin/internal-accounts/search",
+        "roles": [
+          "admin"
+        ],
+        "serviceFiles": [
+          "services/api/src/admin-internal-accounts/admin-internal-accounts.service.ts"
+        ],
+        "services": [
+          "AdminInternalAccountsService"
+        ]
+      },
+      {
         "controller": "services/api/src/invoices/admin-invoice.controller.ts",
         "handler": "AdminInvoiceController.issue",
         "method": "POST",
@@ -3413,14 +3432,26 @@
       },
       {
         "controller": "services/api/src/member-benefits/admin-member-benefits.controller.ts",
-        "handler": "AdminMemberBenefitsController.searchUsers",
+        "handler": "AdminMemberBenefitsController.searchUsersByUrl",
         "method": "GET",
+        "models": [],
+        "path": "/api/v1/admin/member-benefits/users",
+        "roles": [
+          "admin"
+        ],
+        "serviceFiles": [],
+        "services": []
+      },
+      {
+        "controller": "services/api/src/member-benefits/admin-member-benefits.controller.ts",
+        "handler": "AdminMemberBenefitsController.searchUsers",
+        "method": "POST",
         "models": [
           "AuditLog",
           "BenefitGrant",
           "EndUser"
         ],
-        "path": "/api/v1/admin/member-benefits/users",
+        "path": "/api/v1/admin/member-benefits/users/search",
         "roles": [
           "admin"
         ],
@@ -6586,6 +6617,31 @@
           "UserDataRequest"
         ],
         "path": "/api/v1/admin/users/:endUserId/restore",
+        "roles": [
+          "admin"
+        ],
+        "serviceFiles": [
+          "services/api/src/admin-users/admin-users.service.ts"
+        ],
+        "services": [
+          "AdminUsersService"
+        ]
+      },
+      {
+        "controller": "services/api/src/admin-users/admin-users.controller.ts",
+        "handler": "AdminUsersController.search",
+        "method": "POST",
+        "models": [
+          "AiResumeResult",
+          "AuditLog",
+          "BrowseLog",
+          "EndUser",
+          "ExternalJumpLog",
+          "FileObject",
+          "PrintTask",
+          "UserDataRequest"
+        ],
+        "path": "/api/v1/admin/users/search",
         "roles": [
           "admin"
         ],
@@ -15647,7 +15703,8 @@
           "component": "MemberBenefitsPage",
           "endpoints": [
             "PATCH /admin/member-benefits/:param/revoke",
-            "POST /admin/member-benefits"
+            "POST /admin/member-benefits",
+            "POST /admin/member-benefits/users/search"
           ],
           "file": "apps/admin/src/routes/member-benefits/index.tsx",
           "layout": [
@@ -15781,10 +15838,10 @@
         {
           "component": "PermissionsPage",
           "endpoints": [
-            "GET /admin/internal-accounts",
             "PATCH /admin/internal-accounts/:param/status",
             "POST /admin/internal-accounts/backup-admin/start",
-            "POST /admin/internal-accounts/backup-admin/verify"
+            "POST /admin/internal-accounts/backup-admin/verify",
+            "POST /admin/internal-accounts/search"
           ],
           "file": "apps/admin/src/routes/permissions/index.tsx",
           "layout": [
@@ -16002,7 +16059,6 @@
           "endpoints": [
             "GET /admin/orders",
             "GET /admin/orders/:param",
-            "GET /admin/users",
             "GET /admin/users/:param",
             "POST /admin/orders/:param/mark-paid",
             "POST /admin/orders/:param/print-return/:param",
@@ -16014,7 +16070,8 @@
             "POST /admin/orders/:param/retry-service-refund",
             "POST /admin/users/:param/closure",
             "POST /admin/users/:param/disable",
-            "POST /admin/users/:param/restore"
+            "POST /admin/users/:param/restore",
+            "POST /admin/users/search"
           ],
           "file": "apps/admin/src/routes/users/index.tsx",
           "layout": [
@@ -25822,6 +25879,7 @@
       "services/api/scripts/verify-material-task-token-transport.ts"
     ],
     "apps/kiosk/src/services/api/memberAssets.ts": [
+      "apps/kiosk/scripts/verify-ai-artifact-print-url-contract.mjs",
       "apps/kiosk/scripts/verify-file-retention-ui.mjs",
       "apps/kiosk/scripts/verify-member-session-closure.mjs"
     ],
@@ -27985,11 +28043,18 @@
     "services/api/scripts/scan-lease-contract.helper.ts": [
       "services/api/scripts/verify-scan-tasks.ts"
     ],
+    "services/api/scripts/support/admin-phone-search-http.ts": [
+      "services/api/scripts/verify-internal-accounts.ts",
+      "services/api/scripts/verify-member-benefits-admin.ts"
+    ],
     "services/api/scripts/support/admin-phone-transfer-security-cases.ts": [
       "services/api/scripts/verify-admin-phone-transfer.ts"
     ],
     "services/api/scripts/support/admin-phone-transfer-static-contract.ts": [
       "services/api/scripts/verify-admin-phone-transfer.ts"
+    ],
+    "services/api/scripts/support/admin-users-phone-search-cases.ts": [
+      "services/api/scripts/verify-admin-users.ts"
     ],
     "services/api/scripts/support/ai-artifact-print-pii-gate.ts": [
       "services/api/scripts/verify-print-jobs.ts"
@@ -28372,6 +28437,9 @@
       "services/api/scripts/verify-policy-expiry.ts",
       "services/api/scripts/verify-policy-publish-gates.ts"
     ],
+    "services/api/scripts/support/preview-url-takeaway-cases.ts": [
+      "services/api/scripts/verify-resume-report-export.ts"
+    ],
     "services/api/scripts/support/recruitment-wave2-full-inventory.ts": [
       "services/api/scripts/verify-recruitment-wave2-full-inventory.ts"
     ],
@@ -28420,6 +28488,19 @@
     ],
     "services/api/scripts/support/sqlite-cli.ts": [
       "services/api/scripts/verify-scan-tasks.ts"
+    ],
+    "services/api/scripts/support/takeaway-callers.ts": [
+      "services/api/scripts/verify-resume-export-formats.ts",
+      "services/api/scripts/verify-resume-generate.ts",
+      "services/api/scripts/verify-resume-report-export.ts"
+    ],
+    "services/api/scripts/support/takeaway-ttl.ts": [
+      "services/api/scripts/verify-cos-files.ts",
+      "services/api/scripts/verify-mock-interview.ts",
+      "services/api/scripts/verify-print-jobs.ts",
+      "services/api/scripts/verify-resume-export-formats.ts",
+      "services/api/scripts/verify-resume-generate.ts",
+      "services/api/scripts/verify-resume-report-export.ts"
     ],
     "services/api/scripts/support/terminal-charge-fixture.ts": [
       "services/api/scripts/verify-admin-billing.ts",
@@ -30961,6 +31042,7 @@
       "services/api/scripts/verify-upload-sessions.ts"
     ],
     "services/api/src/files/files.controller.ts": [
+      "apps/kiosk/scripts/verify-ai-artifact-print-url-contract.mjs",
       "services/api/scripts/verify-file-admin-delete-audit-postgres.ts",
       "services/api/scripts/verify-file-admin-delete-audit.ts",
       "services/api/scripts/verify-file-assets-trial-acceptance.ts",
@@ -32092,6 +32174,7 @@
       "services/api/scripts/verify-mock-interview.ts"
     ],
     "services/api/src/mock-interview/interview-transcript-print.service.ts": [
+      "apps/kiosk/scripts/verify-ai-artifact-print-url-contract.mjs",
       "services/api/scripts/verify-mock-interview-deadline.ts",
       "services/api/scripts/verify-mock-interview.ts",
       "services/api/scripts/verify-q22b-manual-interview-http.ts",
@@ -32825,6 +32908,7 @@
       "services/api/scripts/verify-throttle-dimension.ts"
     ],
     "services/api/src/print-jobs/print-jobs.service.ts": [
+      "apps/kiosk/scripts/verify-ai-artifact-print-url-contract.mjs",
       "apps/kiosk/scripts/verify-contract-review-report-print.mjs",
       "apps/kiosk/scripts/verify-profile-commercial-first-batch.mjs",
       "apps/kiosk/scripts/verify-profile-feedback-inkpaper.mjs",
@@ -34542,7 +34626,9 @@
     {
       "asserts": {
         "absent": [],
-        "dirs": [],
+        "dirs": [
+          "apps/admin/src/services/api"
+        ],
         "files": [
           "apps/admin/scripts/verify-user-closure-ui.mjs",
           "apps/admin/src/routes/users/UserDetailDrawer.tsx",
@@ -35258,6 +35344,7 @@
           "apps/kiosk/src/pages/resume/SelfAssessmentFlow.tsx",
           "apps/kiosk/src/pages/resume/components/resume-deliver/ResumeVersionsPanel.tsx",
           "apps/kiosk/src/services/api/documentConversion.ts",
+          "apps/kiosk/src/services/api/memberAssets.ts",
           "packages/shared/src/types/ai.ts",
           "packages/shared/src/types/fairDto.ts",
           "packages/shared/src/types/file.ts",
@@ -35273,6 +35360,7 @@
           "services/api/src/ai/resume/self-assessment.service.ts",
           "services/api/src/document-conversion/document-conversion.service.ts",
           "services/api/src/files/file.types.ts",
+          "services/api/src/files/files.controller.ts",
           "services/api/src/files/files.service.ts",
           "services/api/src/files/signing.ts",
           "services/api/src/job-materials/job-materials.service.ts",
@@ -35281,7 +35369,9 @@
           "services/api/src/jobs/fair-material-print-bridge.service.ts",
           "services/api/src/jobs/fair-material.service.ts",
           "services/api/src/jobs/jobs.controller.ts",
-          "services/api/src/mock-interview/mock-interview.service.ts"
+          "services/api/src/mock-interview/interview-transcript-print.service.ts",
+          "services/api/src/mock-interview/mock-interview.service.ts",
+          "services/api/src/print-jobs/print-jobs.service.ts"
         ],
         "missing": []
       },
@@ -42466,6 +42556,7 @@
         "dirs": [],
         "files": [
           "packages/shared/src/types/adminUsers.ts",
+          "services/api/scripts/support/admin-users-phone-search-cases.ts",
           "services/api/src/admin-users/admin-users.controller.ts",
           "services/api/src/admin-users/admin-users.service.ts",
           "services/api/src/admin-users/admin-users.types.ts",
@@ -44768,6 +44859,7 @@
         "absent": [],
         "dirs": [],
         "files": [
+          "services/api/scripts/support/takeaway-ttl.ts",
           "services/api/src/audit/audit.service.ts",
           "services/api/src/files/content-sniff.ts",
           "services/api/src/files/files.service.ts",
@@ -45841,6 +45933,7 @@
         "absent": [],
         "dirs": [],
         "files": [
+          "services/api/scripts/support/admin-phone-search-http.ts",
           "services/api/scripts/support/isolated-verification-database.ts",
           "services/api/src/admin-internal-accounts/admin-internal-accounts.module.ts",
           "services/api/src/admin-internal-accounts/admin-internal-accounts.service.ts",
@@ -47441,6 +47534,7 @@
         "absent": [],
         "dirs": [],
         "files": [
+          "services/api/scripts/support/admin-phone-search-http.ts",
           "services/api/src/audit/audit.service.ts",
           "services/api/src/common/crypto/phone-identity.ts",
           "services/api/src/common/decorators/current-user.decorator.ts",
@@ -48414,6 +48508,7 @@
         "absent": [],
         "dirs": [],
         "files": [
+          "services/api/scripts/support/takeaway-ttl.ts",
           "services/api/src/ai/ai-log.service.ts",
           "services/api/src/audit/audit.service.ts",
           "services/api/src/common/pdf/pdfjs-document.ts",
@@ -50097,6 +50192,7 @@
           "services/api/scripts/support/ai-artifact-print-pii-gate.ts",
           "services/api/scripts/support/isolated-verification-database.ts",
           "services/api/scripts/support/minimal-pdf.ts",
+          "services/api/scripts/support/takeaway-ttl.ts",
           "services/api/scripts/support/terminal-charge-fixture.ts",
           "services/api/src/admin-print-scan/admin-print-scan.service.ts",
           "services/api/src/audit/audit.service.ts",
@@ -51258,6 +51354,8 @@
         "dirs": [],
         "files": [
           "packages/shared/src/types/ai.ts",
+          "services/api/scripts/support/takeaway-callers.ts",
+          "services/api/scripts/support/takeaway-ttl.ts",
           "services/api/src/ai/ai.controller.ts",
           "services/api/src/ai/ai.service.ts",
           "services/api/src/ai/dto/resume-generate.dto.ts",
@@ -51346,6 +51444,8 @@
         "absent": [],
         "dirs": [],
         "files": [
+          "services/api/scripts/support/takeaway-callers.ts",
+          "services/api/scripts/support/takeaway-ttl.ts",
           "services/api/src/ai/ai.service.ts",
           "services/api/src/ai/dto/resume-generate.dto.ts",
           "services/api/src/ai/interfaces/ai-provider.interface.ts",
@@ -51652,6 +51752,9 @@
         "absent": [],
         "dirs": [],
         "files": [
+          "services/api/scripts/support/preview-url-takeaway-cases.ts",
+          "services/api/scripts/support/takeaway-callers.ts",
+          "services/api/scripts/support/takeaway-ttl.ts",
           "services/api/src/ai/ai.service.ts",
           "services/api/src/ai/interfaces/ai-provider.interface.ts",
           "services/api/src/ai/resume-report-export.controller.ts",

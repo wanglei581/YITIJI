@@ -12,9 +12,12 @@
  * 2026-10-04：经任务包授权新增管理员注销路径（后端 PR #1221）。
  * 允许 disable / restore / closure 三条写路径；注销须核对尾号、事由与来源，
  * 二次确认并写审计，相关正向行为由 verify-user-closure-ui.mjs 运行验证。
+ * 2026-11-30：列表改走 POST /admin/users/search，条件全部放请求体，手机号不进网址。
+ * 它只读不写，不算写路径；适配器在隔离进程里真跑，逐条看发出去的网址和请求体。
  */
-import { existsSync, readFileSync } from 'node:fs'
+import { existsSync, readFileSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
+import vm from 'node:vm'
 import ts from 'typescript'
 import { verifyUserClosure } from './verify-user-closure-ui.mjs'
 
@@ -53,12 +56,13 @@ const shared = readFileSync(paths.shared, 'utf8')
 const drawerPrimitive = readFileSync(paths.drawerPrimitive, 'utf8')
 const runtime = `${page}\n${drawer}\n${statusDialog}\n${presentation}\n${service}\n${shared}`
 
-// 适配器写边界：GET 列表/详情，POST 停用/恢复/注销，此外不许扩写。
+// 适配器边界：POST 查列表（条件在请求体）、GET 查详情，POST 停用/恢复/注销，此外不许扩写。
 const exportedFns = [...service.matchAll(/export function (\w+)\(/g)].map((match) => match[1]).sort()
 const httpVerbs = [...service.matchAll(/method:\s*'([A-Z]+)'/g)].map((match) => match[1])
 const writeVerbs = httpVerbs.filter((verb) => verb !== 'GET')
 if (
-  service.includes("'/admin/users'") &&
+  service.includes("post<AdminUserListResult>('/admin/users/search', {") &&
+  !/URLSearchParams|\.searchParams|['"`]\/admin\/users\?/.test(service) &&
   service.includes('`/admin/users/${encodeURIComponent(endUserId)}`') &&
   service.includes('`/admin/users/${encodeURIComponent(endUserId)}/disable`') &&
   service.includes('`/admin/users/${encodeURIComponent(endUserId)}/restore`') &&
@@ -67,10 +71,71 @@ if (
   writeVerbs.length === 1 && writeVerbs[0] === 'POST' &&
   !/\b(PATCH|PUT|DELETE)\b|mockAdapter|MOCK_/.test(service)
 ) {
-  pass('API 适配器：真实 GET 列表/详情 + disable/restore/closure 三条写路径，无 mock、无其它写方法')
+  pass('API 适配器：POST 查列表、GET 查详情 + disable/restore/closure 三条写路径，无 mock、无其它写方法')
 } else {
-  fail('API 适配器只允许 GET 列表/详情与 disable/restore/closure 三条写路径（单一 POST 通道，禁 PATCH/PUT/DELETE）')
+  fail('API 适配器只允许 POST 查列表（不拼查询串）、GET 查详情与 disable/restore/closure 三条写路径（单一 POST 通道，禁 PATCH/PUT/DELETE）')
 }
+
+// ── 按手机号查人：号码只在请求体 ─────────────────────────────────────────────
+// 真跑两个适配器（内部账号名册那个在 verify-admin-internal-accounts-ui.mjs 里跑），看实际发出去的请求。
+
+const apiDir = join(root, 'src/services/api')
+function runAdapter(file, reply) {
+  const calls = []
+  class ApiHttpError extends Error {
+    constructor(code, message, status) { super(message); this.code = code; this.status = status }
+  }
+  const exports = {}
+  const deps = {
+    '../auth': { authHeader: () => ({ Authorization: 'Bearer test' }), redirectToLogin: () => {} },
+    './client': { API_MODE: 'http', API_BASE_URL: '/api/v1', ApiHttpError },
+    '@ai-job-print/shared': {},
+  }
+  const { outputText } = ts.transpileModule(readFileSync(join(apiDir, file), 'utf8'), {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 }, fileName: file,
+  })
+  vm.runInNewContext(outputText, {
+    exports,
+    require: (id) => { if (!(id in deps)) throw new Error(`${file} 引用了门禁没登记的依赖 ${id}`); return deps[id] },
+    URLSearchParams,
+    encodeURIComponent,
+    fetch: async (url, init) => { calls.push({ url: String(url), method: init?.method, headers: init?.headers ?? {}, body: init?.body }); return reply() },
+  })
+  return { api: exports, calls }
+}
+const same = (left, right) => JSON.stringify(left) === JSON.stringify(right)
+const PHONE = '13912345678'
+
+const users = runAdapter('adminUsers.ts', () => ({ ok: true, json: async () => ({ items: [], total: 0, page: 1, pageSize: 20 }) }))
+for (const [label, query, body] of [
+  ['按手机号', { page: 1, pageSize: 20, phone: PHONE }, { page: 1, pageSize: 20, phone: PHONE }],
+  ['按昵称', { page: 2, pageSize: 50, keyword: '验证会员' }, { page: 2, pageSize: 50, keyword: '验证会员' }],
+  ['带空格的手机号落进昵称框', { page: 1, pageSize: 20, keyword: '139 1234 5678' }, { page: 1, pageSize: 20, keyword: '139 1234 5678' }],
+  ['不填条件', { page: 1, pageSize: 20 }, { page: 1, pageSize: 20 }],
+  ['全部筛选', { page: 1, pageSize: 10, closure: 'requested', enabled: false, registeredFrom: '2026-07-01T00:00:00.000Z', registeredTo: '2026-07-01T15:59:59.999Z' },
+    { page: 1, pageSize: 10, closure: 'requested', enabled: 'false', registeredFrom: '2026-07-01T00:00:00.000Z', registeredTo: '2026-07-01T15:59:59.999Z' }],
+  ['启用状态为正常', { page: 1, pageSize: 20, enabled: true }, { page: 1, pageSize: 20, enabled: 'true' }],
+]) {
+  const before = users.calls.length
+  await users.api.list(query)
+  const call = users.calls[before]
+  if (users.calls.length !== before + 1 || call.url !== '/api/v1/admin/users/search' || call.method !== 'POST') fail(`${label}：列表必须 POST /admin/users/search，网址不带任何查询条件`)
+  if (call.headers['Content-Type'] !== 'application/json' || !same(JSON.parse(call.body), body)) fail(`${label}：请求体与约定不一致 ${call.body}`)
+}
+
+const benefits = runAdapter('memberBenefitsAdmin.ts', () => ({ ok: true, json: async () => ({ success: true, data: { items: [{ endUserId: 'u1' }] } }) }))
+const found = await benefits.api.memberBenefitsAdminApi.searchUsers(PHONE)
+const [benefitCall] = benefits.calls
+if (benefits.calls.length !== 1 || benefitCall.url !== '/api/v1/admin/member-benefits/users/search' || benefitCall.method !== 'POST') fail('会员权益查人必须 POST /admin/member-benefits/users/search，网址不带手机号')
+if (benefitCall.headers['Content-Type'] !== 'application/json' || !same(JSON.parse(benefitCall.body), { phone: PHONE })) fail('会员权益查人的请求体只有手机号')
+if (found.items[0]?.endUserId !== 'u1') fail('会员权益查人的结果没有原样交给页面')
+
+const urlPhone = /[?&](?:phone|mobile)=|\.(?:set|append)\(\s*['"`](?:phone|mobile)['"`]|encodeURIComponent\(\s*(?:\w+\.)?(?:phone|mobile)\s*\)/
+if (!urlPhone.test('`/x?phone=${p}`') || !urlPhone.test("params.set('phone', p)") || !urlPhone.test('encodeURIComponent(phone)')) fail('阳性对照：识别手机号拼网址的规则本身失灵')
+for (const file of readdirSync(apiDir).filter((name) => name.endsWith('.ts'))) {
+  if (urlPhone.test(readFileSync(join(apiDir, file), 'utf8'))) fail(`手机号不得拼进请求网址：src/services/api/${file}`)
+}
+pass('按手机号查人：用户管理与会员权益的号码只在 POST 请求体，后台接口目录没有把手机号拼进网址的写法')
 
 const pageTokens = [
   '用户管理',

@@ -5,6 +5,8 @@
  *   [A] 名册只给白名单字段：序列化整页响应后，passwordHash / phoneHash / phoneEnc / emailHash / emailEnc /
  *       tokenVersion 的字段名和**真实值**都不得出现；已删除账号不出现；筛选（角色/启停/机构/关键字/手机号）
  *       与分页按规格生效；非管理员 403、未登录 401、参数越界 400。
+ *       名册查询走 POST search，条件只在请求体；旧的 GET 再留一个版本，关键字带手机号的 400 并说明原因，
+ *       不带手机号的照旧；响应、错误信息、日志里没有完整手机号。
  *   [B] 启停只管管理员：密码错 422、临时密码的操作人 403、目标是合作机构 / 一体机账号 422、停自己 409、
  *       不存在 404、状态未变 409；两个管理员同时互相停用（屏障保证两边都已过前置检查）只能成功一个，
  *       系统里至少剩一个可用管理员；启停后 tokenVersion+1、旧登录凭证立即失效；审计带事由与来源。
@@ -69,7 +71,13 @@ function migrateFreshDb(): void {
   })
 }
 
-type HttpResult = { status: number; body: Record<string, unknown> & { error?: { code?: string } } }
+type HttpResult = {
+  status: number
+  body: Record<string, unknown> & { error?: { code?: string; message?: string } }
+  cacheControl: string | null
+  /** 响应头与响应体原文，查手机号有没有被带出来用。 */
+  raw: string
+}
 
 async function main(): Promise<void> {
   console.log('\n=== verify:internal-accounts ===')
@@ -94,11 +102,17 @@ async function main(): Promise<void> {
   const { AdminInternalAccountsService } = await import('../src/admin-internal-accounts/admin-internal-accounts.service')
   const { encryptPhone, hashPhone } = await import('../src/common/crypto/phone-identity')
   const emergency = await import('../src/admin-internal-accounts/backup-admin-emergency-enable')
+  const { phonePattern } = await import('./support/admin-phone-search-http')
 
   @Module({ imports: [RedisModule, PrismaModule, AuditModule, AdminInternalAccountsModule] })
   class VerifyRootModule {}
 
-  const app = await NestFactory.create(VerifyRootModule, { logger: false })
+  // 日志不打到屏幕上，收起来查「没有完整手机号」。
+  const logLines: string[] = []
+  const collect = (...parts: unknown[]): void => { logLines.push(parts.map((part) => String(part)).join(' ')) }
+  const app = await NestFactory.create(VerifyRootModule, {
+    logger: { log: collect, error: collect, warn: collect, debug: collect, verbose: collect, fatal: collect },
+  })
   const requestId = new RequestIdMiddleware()
   app.use(requestId.use.bind(requestId))
   app.setGlobalPrefix('api/v1')
@@ -174,7 +188,12 @@ async function main(): Promise<void> {
       body: body === undefined ? undefined : JSON.stringify(body),
     })
     const text = await response.text()
-    return { status: response.status, body: text ? JSON.parse(text) : {} }
+    return {
+      status: response.status,
+      body: text ? JSON.parse(text) : {},
+      cacheControl: response.headers.get('cache-control'),
+      raw: `${JSON.stringify([...response.headers])}\n${text}`,
+    }
   }
   const codeOf = (r: HttpResult) => r.body.error?.code
   const smsKey = (purpose: string, phone: string) => `internal:sms:code:${purpose}:${hashPhone(phone)}`
@@ -232,9 +251,42 @@ async function main(): Promise<void> {
     const byKeyword = await http('GET', `/admin/internal-accounts?keyword=${encodeURIComponent(`va-admin-b-${suffix}`)}`, tokA)
     check('A11 关键字按用户名筛选', byKeyword.status === 200 && byKeyword.body.total === 1
       && (byKeyword.body.items as Array<{ id: string }>)[0]?.id === adminB.id)
-    const byPhone = await http('GET', `/admin/internal-accounts?keyword=${phones.partner}`, tokA)
-    check('A12 关键字是手机号时按手机号精确匹配', byPhone.status === 200 && byPhone.body.total === 1
-      && (byPhone.body.items as Array<{ id: string }>)[0]?.id === partner.id)
+    const searchUrl = '/admin/internal-accounts/search'
+    const byPhone = await http('POST', searchUrl, tokA, { keyword: phones.partner })
+    check('A12 请求体里的关键字是手机号时按手机号精确匹配，禁缓存', byPhone.status === 200 && byPhone.body.total === 1
+      && (byPhone.body.items as Array<{ id: string }>)[0]?.id === partner.id && byPhone.cacheControl === 'no-store')
+    const spacedPhone = `${phones.partner.slice(0, 3)} ${phones.partner.slice(3, 7)} ${phones.partner.slice(7)}`
+    const byDashedPhone = await http('POST', searchUrl, tokA, { keyword: spacedPhone.replace(/ /g, '-') })
+    check('A12a 手机号带连字符照样精确匹配', byDashedPhone.body.total === 1
+      && (byDashedPhone.body.items as Array<{ id: string }>)[0]?.id === partner.id)
+    for (const [label, query] of [
+      ['', { pageSize: 100 }], ['role=partner', { role: 'partner', pageSize: 100 }], ['enabled=false', { enabled: 'false', pageSize: 100 }],
+      ['orgId', { orgId: org.id }], ['关键字', { keyword: `va-admin-b-${suffix}` }], ['第二页', { role: 'admin', pageSize: 10, page: 2 }],
+    ] as Array<[string, Record<string, string | number>]>) {
+      const viaGet = await http('GET', `/admin/internal-accounts?${new URLSearchParams(Object.entries(query).map(([key, value]) => [key, String(value)]))}`, tokA)
+      const viaPost = await http('POST', searchUrl, tokA, query)
+      check(`A12b POST 与旧 GET 结果逐字段一致（${label || '不筛选'}）`,
+        viaPost.status === 200 && JSON.stringify(viaPost.body) === JSON.stringify(viaGet.body))
+    }
+    const rejectedGets = await Promise.all([phones.partner, spacedPhone, spacedPhone.replace(/ /g, '-'), `+86 ${spacedPhone}`, `86${phones.partner}`]
+      .map((keyword) => http('GET', `/admin/internal-accounts?${new URLSearchParams({ keyword })}`, tokA)))
+    check('A12c 旧 GET 关键字带手机号一律 400，说明原因',
+      rejectedGets.every((reply) => reply.status === 400 && codeOf(reply) === 'PHONE_IN_URL_REJECTED'
+        && /手机号不再放进网址，请刷新页面/.test(reply.body.error?.message ?? '')))
+    const rejectedPosts = await Promise.all([{ keyword: phones.partner, pageSize: 7 }, { keyword: phones.partner, role: 'enduser' },
+      { keyword: phones.partner, phone: phones.partner }, { keyword: phones.partner.repeat(5) }].map((body) => http('POST', searchUrl, tokA, body)))
+    check('A12d POST 参数越界、未登记字段、超长关键字 → 400',
+      rejectedPosts.every((reply) => reply.status === 400 && codeOf(reply) === 'VALIDATION_FAILED'))
+    const postAsPartner = await http('POST', searchUrl, tokP, { keyword: phones.partner })
+    const postAnonymous = await http('POST', searchUrl, null, { keyword: phones.partner })
+    check('A12e 合作机构账号 POST 查名册 → 403，未登录 → 401',
+      postAsPartner.status === 403 && codeOf(postAsPartner) === 'AUTH_ROLE_FORBIDDEN' && postAnonymous.status === 401)
+    const partnerPhone = phonePattern(phones.partner)
+    const phoneReplies = [byPhone, byDashedPhone, ...rejectedGets, ...rejectedPosts, postAsPartner, postAnonymous]
+    check('A12f 查到、查不到、被拒的响应里都没有完整手机号', phoneReplies.every((reply) => !partnerPhone.test(reply.raw)))
+    check('A12g 日志里没有完整手机号（阳性对照：旧入口与校验失败的日志都收到了）',
+      ['code=PHONE_IN_URL_REJECTED', 'code=VALIDATION_FAILED', 'code=AUTH_ROLE_FORBIDDEN'].every((marker) => logLines.some((line) => line.includes(marker)))
+      && !partnerPhone.test(logLines.join('\n')))
     const page1 = await http('GET', '/admin/internal-accounts?role=admin&pageSize=10&page=1', tokA)
     const page2 = await http('GET', '/admin/internal-accounts?role=admin&pageSize=10&page=2', tokA)
     const adminCount = await prisma.user.count({ where: { role: 'admin', deletedAt: null } })

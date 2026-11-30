@@ -18,6 +18,7 @@ import { resolveOptionalEndUser } from '../common/auth/optional-end-user'
 import { RedisService } from '../common/redis/redis.service'
 import { FilesService } from '../files/files.service'
 import { PRINT_ARTIFACT_URL_TTL_MS, signFileUrl } from '../files/signing'
+import { kioskTakeawayMaxTtlSeconds } from '../files/takeaway-ttl'
 import { formatBeijingDate } from '../common/beijing-display-time'
 import { resumeExportStagingExpiresAt } from '../benefit-redemption/resume-export-gate.service'
 import { PrismaService } from '../prisma/prisma.service'
@@ -125,12 +126,13 @@ export class ResumeReportExportController {
       derivationKind: 'ai_generated',
       sourceFileId,
       createdBy: 'ai_resume_diagnosis_export',
+      downloadUrlMaxTtlSeconds: await kioskTakeawayMaxTtlSeconds(),
       ...(stage ? { paidExportStaging: stage } : {}),
     })
 
     if (stage) await this.ai.commitExportRedemption(decision, [uploaded.fileId])
     else await this.ai.commitExportRedemption(decision)
-    const access = stage ? await this.files.signActiveDownload(uploaded.fileId) : uploaded
+    const access = stage ? await this.files.signActiveDownload(uploaded.fileId, await kioskTakeawayMaxTtlSeconds()) : uploaded
 
     await this.audit.write({
       actorId: null,

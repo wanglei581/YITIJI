@@ -3,6 +3,7 @@ import { test } from 'node:test'
 import { HttpException } from '@nestjs/common'
 import * as bcrypt from 'bcryptjs'
 import { validate } from 'class-validator'
+import { ANONYMOUS_AI_CALLER, runWithAiRequestContext, type AiRequestContext } from '../../ai/usage/ai-usage-context'
 import { AuditService } from '../../audit/audit.service'
 import { AuditLogQueryDto } from '../../audit/dto/audit-log-query.dto'
 import { AuthService } from '../../auth/auth.service'
@@ -100,6 +101,45 @@ test('API-05 admin anonymous file access writes required audit before returning 
   const response = await controller.previewUrl('file-1', { headers: {}, ip: '127.0.0.1' } as Request & { requestId?: string })
   assert.equal(response.success, true)
   assert.deepEqual(calls, ['url', 'audit'])
+})
+
+test('预览地址只对已验过的一体机按 10 分钟封顶，其它请求与下载接口照旧', async () => {
+  const asked: Array<{ disposition: string; maxTtlSeconds: number | undefined }> = []
+  const files = {
+    getAccessUrl: async (_id: string, _requester: unknown, disposition: string, maxTtlSeconds?: number) => {
+      asked.push({ disposition, maxTtlSeconds })
+      return {
+        response: { fileId: 'file-1', url: '/signed', printFileUrl: '/print', expiresAt: new Date().toISOString(), disposition },
+        record: { purpose: 'resume_upload', ownerType: 'user' },
+        needsAdminAudit: false,
+      }
+    },
+  }
+  const controller = new FilesController(files as never, {} as never, {} as never, {} as never, {} as never)
+  ;(controller as unknown as { resolveRequester: () => Promise<unknown> }).resolveRequester = async () => ({
+    kind: 'member', endUserId: 'member-1',
+  })
+  const req = { headers: {}, ip: '127.0.0.1' } as Request & { requestId?: string }
+  let asksForIdentity = 0
+  const from = (terminalVerified: boolean, terminalCode?: string): AiRequestContext => ({
+    identity: async () => { asksForIdentity += 1; return { ...ANONYMOUS_AI_CALLER, terminalVerified } },
+    ...(terminalCode ? { terminalCode } : {}),
+  })
+  await runWithAiRequestContext(from(true, 'KSK-1'), () => controller.previewUrl('file-1', req))
+  await runWithAiRequestContext(from(false, 'KSK-1'), () => controller.previewUrl('file-1', req))
+  await runWithAiRequestContext(from(true, 'KSK-1'), () => controller.downloadUrl('file-1', req))
+  assert.equal(asksForIdentity, 2)
+  // 没带终端编号的请求（小程序、本人手机）不去解析身份；没有请求上下文的也不封顶。
+  await runWithAiRequestContext(from(false), () => controller.previewUrl('file-1', req))
+  await controller.previewUrl('file-1', req)
+  assert.equal(asksForIdentity, 2)
+  assert.deepEqual(asked, [
+    { disposition: 'inline', maxTtlSeconds: 600 },
+    { disposition: 'inline', maxTtlSeconds: undefined },
+    { disposition: 'attachment', maxTtlSeconds: undefined },
+    { disposition: 'inline', maxTtlSeconds: undefined },
+    { disposition: 'inline', maxTtlSeconds: undefined },
+  ])
 })
 
 test('API-05 legacy admin signed URL also requires audit success', async () => {

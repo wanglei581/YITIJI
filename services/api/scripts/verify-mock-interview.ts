@@ -46,6 +46,7 @@ import { openUnpdfDocument } from '../src/common/pdf/pdfjs-document'
 import { AsrService } from '../src/mock-interview/asr/asr.service'
 import { TtsService, splitForTts } from '../src/mock-interview/asr/tts.service'
 import { AiLogService } from '../src/ai/ai-log.service'
+import { TAKEAWAY_SPEC_SECONDS, urlExpiresAtMs } from './support/takeaway-ttl'
 
 const SECRET_ANSWER = '我在某电商项目里把首屏加载从4秒优化到1.5秒_机密标记XYZQ'
 const SECRET_QUESTION = '请讲讲你最有代表性的项目经历_问题标记ABCD'
@@ -246,6 +247,21 @@ async function main() {
       if (!String(report.qaExcerpts[0]?.answerExcerpt ?? '').includes('机密标记XYZQ')) fail('1. 问答摘录未截取用户回答')
       if (report.includeAnswersInPrint !== true) fail('1. 默认应打印回答')
       pass('1. 匿名完整闭环：创建→6 题→done→报告结构完整')
+      const reportUploads: Array<{ createdBy?: string | null; downloadUrlMaxTtlSeconds?: number }> = []
+      const reportFilesStub = {
+        upload: async (input: { filename: string; buffer: Buffer; createdBy?: string | null; downloadUrlMaxTtlSeconds?: number }) => {
+          reportUploads.push(input)
+          return { fileId: `rprint_${Date.now().toString(36)}`, filename: input.filename, sizeBytes: input.buffer.length, signedUrl: 'https://example.invalid/stub-report', signedUrlExpiresAt: new Date(Date.now() + 60_000).toISOString() }
+        },
+      }
+      const reportPrint = await new MockInterviewService(prisma, llm, pdf, practiceSheetPdf, reportFilesStub as never, {} as never, audit, aiLog, { requireActiveConsent: async () => undefined } as never, redis)
+        .printReport(created.sessionId, requester)
+      if (reportUploads[0]?.createdBy !== 'mock_interview_report' || reportUploads[0].downloadUrlMaxTtlSeconds !== TAKEAWAY_SPEC_SECONDS) {
+        fail(`1b. 练习报告扫码带走：下载地址应按 10 分钟封顶，实际 ${String(reportUploads[0]?.downloadUrlMaxTtlSeconds)}`)
+      }
+      const reportPrintMs = urlExpiresAtMs(reportPrint.printFileUrl) - Date.now()
+      if (!(reportPrintMs > 29 * 60_000 && reportPrintMs <= 30 * 60_000)) fail('1b. 练习报告的打印链接应仍约 30 分钟')
+      pass('1b. 练习报告扫码带走：下载地址按 10 分钟封顶，打印链接仍约 30 分钟')
       pass('2. 题量硬控制：第 6 题后 done:true，无超发问题')
 
       // ── 3. 匿名归属门禁 ──────────────────────────────────────────────────
@@ -899,10 +915,10 @@ async function main() {
 
     // ── 21. 本场题目和回答（不调模型，不含评语）────────────────────────────
     {
-      const uploads: Array<{ buffer: Buffer; filename: string; createdBy?: string | null }> = []
+      const uploads: Array<{ buffer: Buffer; filename: string; createdBy?: string | null; downloadUrlMaxTtlSeconds?: number }> = []
       const filesStub = {
-        upload: async (input: { buffer: Buffer; filename: string; createdBy?: string | null }) => {
-          uploads.push({ buffer: input.buffer, filename: input.filename, createdBy: input.createdBy })
+        upload: async (input: { buffer: Buffer; filename: string; createdBy?: string | null; downloadUrlMaxTtlSeconds?: number }) => {
+          uploads.push({ buffer: input.buffer, filename: input.filename, createdBy: input.createdBy, downloadUrlMaxTtlSeconds: input.downloadUrlMaxTtlSeconds })
           return {
             fileId: `tprint_${uploads.length}_${Date.now().toString(36)}`,
             filename: input.filename,
@@ -947,6 +963,9 @@ async function main() {
       if (printed.pageCount < 1) fail('21. pageCount 应 ≥1')
       if (!printed.filename.endsWith('.pdf')) fail('21. 文件名应为 pdf')
       if (!printed.printFileUrl.includes(printed.fileId)) fail('21. printFileUrl 应指向本次文件')
+      if (uploads.at(-1)?.downloadUrlMaxTtlSeconds !== TAKEAWAY_SPEC_SECONDS) fail('21. 本场问答扫码带走：下载地址应按 10 分钟封顶')
+      const transcriptPrintMs = urlExpiresAtMs(printed.printFileUrl) - Date.now()
+      if (!(transcriptPrintMs > 29 * 60_000 && transcriptPrintMs <= 30 * 60_000)) fail('21. 本场问答的打印链接应仍约 30 分钟')
       const pdfFile = uploads.at(-1)
       if (!pdfFile || uploads.length !== uploadsBefore + 1) fail('21. 应落一份文件')
       if (pdfFile.createdBy !== 'mock_interview_transcript') fail(`21. createdBy 应为 mock_interview_transcript，实际 ${pdfFile.createdBy}`)

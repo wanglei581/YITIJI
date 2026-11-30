@@ -39,6 +39,8 @@ import { MockAiProvider } from '../src/ai/providers/mock.provider'
 import { LlmResumeGenerateService } from '../src/ai/resume/llm-resume-generate.service'
 import { ResumePdfService } from '../src/ai/resume/resume-pdf.service'
 import type { ResumeGenerateInput } from '../src/ai/interfaces/ai-provider.interface'
+import { takeawayCallers, type TakeawayCallers } from './support/takeaway-callers'
+import { takeawayTtlProblem } from './support/takeaway-ttl'
 
 function pass(m: string) { console.log(`  PASS ${m}`) }
 function fail(m: string): never { console.error(`  FAIL ${m}`); process.exitCode = 1; throw new Error(m) }
@@ -350,7 +352,9 @@ async function main(): Promise<void> {
   const createdTaskIds: string[] = []
   const createdFileIds: string[] = []
   const createdEndUserIds: string[] = []
+  let callers: TakeawayCallers | undefined
   try {
+    const from = callers = await takeawayCallers(prisma)
     const out = await ai.submitResumeGenerate(INPUT, null)
     createdTaskIds.push(out.taskId)
     if (out.status !== 'completed' || !out.accessToken) fail('6. 匿名生成应返回一次性 accessToken')
@@ -378,13 +382,25 @@ async function main(): Promise<void> {
     pass('6b. 正确 token 可读;错 token / 无 token → AI_TASK_NOT_FOUND')
 
     // ── 7. PDF 导出(真实文件 + FileObject + 签名 URL)────────────────────
-    const exported = await ai.exportGeneratedResume(readBack.resume!, null, null, 'pdf', undefined, undefined, false, { taskId: out.taskId })
-    createdFileIds.push(exported.fileId)
+    const exportFrom = async (headers: Record<string, string>) => {
+      const result = await from.run(headers, () => ai.exportGeneratedResume(readBack.resume!, null, null, 'pdf', undefined, undefined, false, { taskId: out.taskId }))
+      createdFileIds.push(result.fileId)
+      return result
+    }
+    const exported = await exportFrom(from.kiosk)
     if (exported.pageCount < 1) fail('7. 页数异常')
     if (exported.filename.includes('13800000000')) fail('7. 文件名泄露手机号')
     if (!exported.signedUrl.includes('expires=') && !exported.signedUrl.includes('sig=') && !exported.signedUrl.includes('Signature')) {
       fail(`7. signedUrl 非签名 URL: ${exported.signedUrl.slice(0, 80)}`)
     }
+    const exportTtlProblem = takeawayTtlProblem(exported)
+    if (exportTtlProblem) fail(`7. 扫码带走：${exportTtlProblem}`)
+    pass('7. 一体机导出：扫码带走的下载地址 10 分钟，打印链接仍约 30 分钟')
+    for (const { label, headers } of [{ label: '小程序与本人手机', headers: from.phone }, ...from.unverified]) {
+      const problem = takeawayTtlProblem(await exportFrom(headers), Date.now(), 30)
+      if (problem) fail(`7. ${label}导出：${problem}`)
+    }
+    pass(`7. 小程序与本人手机导出照旧约 30 分钟；${from.unverified.length} 种验不过的终端头同样按不是一体机处理`)
     const fileRow = await prisma.fileObject.findUnique({ where: { id: exported.fileId } })
     if (!fileRow) fail('7. FileObject 未落库')
     // 匿名导出无会员归属,仍走 system_short 短期保存;会员导出在 7b 覆盖账号资产策略。
@@ -529,6 +545,7 @@ async function main(): Promise<void> {
         await prisma.fileObject.delete({ where: { id: fid } }).catch(() => undefined)
       }
     }
+    await callers?.dispose().catch(() => undefined)
     await prisma.aiResumeResult.deleteMany({ where: { taskId: { in: createdTaskIds } } }).catch(() => undefined)
     await prisma.auditLog.deleteMany({ where: { targetId: { in: [...createdTaskIds, ...createdFileIds] } } }).catch(() => undefined)
     await prisma.endUser.deleteMany({ where: { id: { in: createdEndUserIds } } }).catch(() => undefined)

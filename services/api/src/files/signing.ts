@@ -22,9 +22,16 @@ const DEFAULT_TTL_MS = 5 * 60 * 1000 // 5 分钟
  * AI / 生成产物回给前端的内部打印链接（printFileUrl）有效期：30 分钟。
  * 与打印交接上下文、上传与图片转换的 30 分钟对齐——用户看完报告、改完参数再点打印，
  * 常常超过 5 分钟，默认值会让确认页报「打印链接已过期」（主执行窗口 9/29 提）。
- * 链接仍是一次签名、到点失效的内部 HMAC 地址，只给本人会话；下载链接仍走默认 5 分钟。
+ * 链接仍是一次签名、到点失效的内部 HMAC 地址，只给本人会话；下载地址不在此列（扫码带走的见下）。
  */
 export const PRINT_ARTIFACT_URL_TTL_MS = 30 * 60 * 1000
+/**
+ * 「扫码带走」的下载地址最长有效 10 分钟（秒）：页面把下载地址画成二维码的，服务端一律按它封顶。
+ * 经文件服务签发的，文件寿命或存储签名上限更短时取更短的。打印链接（printFileUrl）不在此列，仍是上面的 30 分钟。
+ * 预览地址、简历导出、诊断报告导出小程序也在用，只封已验过终端身份的一体机请求（takeaway-ttl.ts）。
+ * 哪些页面画这种二维码、对应哪个签发点，登记在一体机门禁 verify:ai-artifact-print-url-contract。
+ */
+export const TAKEAWAY_URL_MAX_TTL_SECONDS = 10 * 60
 const REPORT_ABANDON_NAMESPACE = 'contract-report-abandon'
 
 function getSecret(): string {

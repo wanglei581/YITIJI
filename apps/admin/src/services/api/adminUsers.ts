@@ -55,9 +55,8 @@ async function parse<T>(response: Response, closure = false): Promise<T> {
   return response.json() as Promise<T>
 }
 
-async function get<T>(path: string, query?: URLSearchParams): Promise<T> {
-  const queryString = query?.toString()
-  const response = await fetch(`${API_BASE_URL}${path}${queryString ? `?${queryString}` : ''}`, {
+async function get<T>(path: string): Promise<T> {
+  const response = await fetch(`${API_BASE_URL}${path}`, {
     method: 'GET',
     headers: { Accept: 'application/json', ...authHeader() },
     credentials: 'include',
@@ -65,7 +64,7 @@ async function get<T>(path: string, query?: URLSearchParams): Promise<T> {
   return parse<T>(response)
 }
 
-/** 写通道仅供停用、恢复与管理员注销，均由服务端执行并写审计。 */
+/** POST 通道：列表查询（条件放请求体），以及停用、恢复与管理员注销（由服务端执行并写审计）。 */
 async function post<T>(path: string, body: unknown, closure = false): Promise<T> {
   const response = await fetch(`${API_BASE_URL}${path}`, {
     method: 'POST',
@@ -84,17 +83,17 @@ export function list(query: AdminUserListQuery): Promise<AdminUserListResult> {
   if (API_MODE !== 'http') {
     return Promise.resolve({ items: [], total: 0, page: query.page, pageSize: query.pageSize })
   }
-  const params = new URLSearchParams({
-    page: String(query.page),
-    pageSize: String(query.pageSize),
+  // 查询条件全部放请求体：手机号不进网址。
+  return post<AdminUserListResult>('/admin/users/search', {
+    page: query.page,
+    pageSize: query.pageSize,
+    ...(query.keyword ? { keyword: query.keyword } : {}),
+    ...(query.phone ? { phone: query.phone } : {}),
+    ...(query.closure ? { closure: query.closure } : {}),
+    ...(query.enabled === undefined ? {} : { enabled: String(query.enabled) }),
+    ...(query.registeredFrom ? { registeredFrom: query.registeredFrom } : {}),
+    ...(query.registeredTo ? { registeredTo: query.registeredTo } : {}),
   })
-  if (query.keyword) params.set('keyword', query.keyword)
-  if (query.phone) params.set('phone', query.phone)
-  if (query.closure) params.set('closure', query.closure)
-  if (query.enabled !== undefined) params.set('enabled', String(query.enabled))
-  if (query.registeredFrom) params.set('registeredFrom', query.registeredFrom)
-  if (query.registeredTo) params.set('registeredTo', query.registeredTo)
-  return get<AdminUserListResult>('/admin/users', params)
 }
 
 export function getDetail(endUserId: string): Promise<AdminUserDetailResult> {

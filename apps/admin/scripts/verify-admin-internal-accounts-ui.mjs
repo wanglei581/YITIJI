@@ -1,8 +1,8 @@
 // Admin 内部账号名册（权限管理页）UI 门禁：真跑适配器 + 页面接线静态检查。
 //
 //   [A] VM 沙箱转译真跑 src/services/api/internalAccounts.ts（stub fetch / localStorage /
-//       sessionStorage / redirectToLogin）：GET 路径与查询参数（pageSize 只发 10/20/50/100）、
-//       PATCH 与两个 POST 的请求体键恰好是约定字段、不写任何浏览器存储、错误码与中文
+//       sessionStorage / redirectToLogin）：名册 POST 路径与请求体（pageSize 只发 10/20/50/100，
+//       条件不进网址）、PATCH 与两个 POST 的请求体键恰好是约定字段、不写任何浏览器存储、错误码与中文
 //       message 原样带回、401 统一 redirectToLogin、响应形状不对按 INVALID_RESPONSE 拒绝、
 //       { success: true, data } 包装也能解、mock 模式不发请求也不造假数据。
 //   [B] VM 沙箱真跑 routes/permissions/presentation.ts：自己那行与最后一个启用管理员的
@@ -123,24 +123,31 @@ function callOf(harness, index = 0) {
   return harness.calls[index] ?? fail(`expected fetch call #${index}, got ${harness.calls.length}`)
 }
 
-function paramsOf(call) {
-  return new URL(call.url).searchParams
-}
-
 async function verifyAdapter() {
-  // GET：路径、查询参数、pageSize 收敛、keyword trim、无请求体
+  // 名册 POST search：路径、请求体、pageSize 收敛、keyword trim；任何条件都不进网址
   const listHarness = createAdapterHarness([{ status: 200, body: { items: [ITEM], total: 1, page: 2, pageSize: 20 } }])
   const list = await listHarness.api.listInternalAccounts({ role: 'admin', enabled: false, keyword: '  张三  ', page: 2, pageSize: 7 })
   const call = callOf(listHarness)
-  expect(call.method === 'GET', 'list must use GET')
-  expect(new URL(call.url).pathname === '/api/v1/admin/internal-accounts', `list path wrong: ${call.url}`)
-  expect(paramsOf(call).get('page') === '2' && paramsOf(call).get('pageSize') === '20', 'pageSize=7 must collapse to 20 and never be sent')
-  expect(paramsOf(call).get('role') === 'admin' && paramsOf(call).get('enabled') === 'false', 'role/enabled params')
-  expect(paramsOf(call).get('keyword') === '张三', 'keyword must be trimmed')
-  expect(call.body === undefined, 'GET must not send a body')
+  expect(call.method === 'POST', 'list must use POST')
+  expect(call.url === 'https://adapter-test.invalid/api/v1/admin/internal-accounts/search', `list URL must carry no filters: ${call.url}`)
+  expect(call.headers['Content-Type'] === 'application/json', 'list body must be JSON')
+  expect(JSON.stringify(JSON.parse(call.body)) === JSON.stringify({ page: 2, pageSize: 20, role: 'admin', enabled: 'false', keyword: '张三' }),
+    `list body must be exactly the contract (pageSize=7 collapses to 20, keyword trimmed): ${call.body}`)
   expect(call.headers.Authorization === 'Bearer adapter-test-token', 'auth header must be attached')
   expect(list.items[0].id === 'a1' && list.total === 1, 'list result parsed from bare object')
   expect(listHarness.storageWrites.local === 0 && listHarness.storageWrites.session === 0, 'list must not write browser storage')
+
+  // 关键字可能是手机号：只在请求体里；没填的条件不发
+  for (const [keyword, sentKeyword] of [['13912345678', '13912345678'], [' 139-1234-5678 ', '139-1234-5678'], ['+86 139 1234 5678', '+86 139 1234 5678']]) {
+    const phoneHarness = createAdapterHarness([{ status: 200, body: { items: [], total: 0, page: 1, pageSize: 20 } }])
+    await phoneHarness.api.listInternalAccounts({ keyword, page: 1, pageSize: 20 })
+    const phoneCall = callOf(phoneHarness)
+    expect(phoneCall.url === 'https://adapter-test.invalid/api/v1/admin/internal-accounts/search', `phone must not reach the URL: ${phoneCall.url}`)
+    expect(JSON.stringify(JSON.parse(phoneCall.body)) === JSON.stringify({ page: 1, pageSize: 20, keyword: sentKeyword }), `phone must travel in the body: ${phoneCall.body}`)
+  }
+  const orgHarness = createAdapterHarness([{ status: 200, body: { items: [], total: 0, page: 1, pageSize: 20 } }])
+  await orgHarness.api.listInternalAccounts({ orgId: 'org-1', enabled: true, keyword: '   ', page: 0, pageSize: 20 })
+  expect(callOf(orgHarness).body === JSON.stringify({ page: 1, pageSize: 20, enabled: 'true', orgId: 'org-1' }), 'blank keyword is dropped, page clamps to 1, orgId/enabled stay')
 
   // pageSize 白名单
   const sizes = listHarness.api.INTERNAL_ACCOUNT_PAGE_SIZES

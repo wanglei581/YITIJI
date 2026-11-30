@@ -88,7 +88,7 @@ function makeHarness(opts: { resumePages?: number; reportPages?: number; llm?: '
   const rows: StoredRow[] = []
   const audits: AuditEvent[] = []
   const aiLogs: Array<Record<string, unknown>> = []
-  const uploads: Array<{ fileId: string; filename: string; buffer: Buffer }> = []
+  const uploads: Array<{ fileId: string; filename: string; buffer: Buffer; downloadUrlMaxTtlSeconds?: number }> = []
   let uploadSeq = 0
 
   const prisma = {
@@ -125,12 +125,12 @@ function makeHarness(opts: { resumePages?: number; reportPages?: number; llm?: '
   const audit = { write: async (e: AuditEvent) => { audits.push(e) } }
 
   const files = {
-    upload: async (args: { buffer: Buffer; filename: string }) => {
+    upload: async (args: { buffer: Buffer; filename: string; downloadUrlMaxTtlSeconds?: number }) => {
       // 真实实现里 objectKey 由 randomUUID() 派生（files.service.ts:139），
       // 每次上传都是一行新 FileObject —— 这里如实建模「不按文件名覆盖」。
       uploadSeq += 1
       const fileId = `file-${uploadSeq}`
-      uploads.push({ fileId, filename: args.filename, buffer: args.buffer })
+      uploads.push({ fileId, filename: args.filename, buffer: args.buffer, downloadUrlMaxTtlSeconds: args.downloadUrlMaxTtlSeconds })
       return {
         fileId,
         filename: args.filename,
@@ -431,6 +431,10 @@ test('A4c 会员名下的旧版本记录仍可查看、打印、撤回', async (
 
   const printed = await h.service.printReport(row.taskId, member)
   assert.match(printed.printFileUrl, /^\/api\/v1\/files\/.+\/content\?expires=\d+&sig=[0-9a-f]{64}$/)
+  // 页面把下载地址画成二维码让手机扫：按 10 分钟封顶；打印链接是另一条，仍约 30 分钟。
+  assert.equal(h.uploads.at(-1)?.downloadUrlMaxTtlSeconds, 600)
+  const printTtlMs = Number(new URL(printed.printFileUrl, 'http://local.test').searchParams.get('expires')) - Date.now()
+  assert.ok(printTtlMs > 29 * 60_000 && printTtlMs <= 30 * 60_000, `打印链接应约 30 分钟，实际 ${printTtlMs}`)
 
   const withdrawn = await h.service.withdraw(row.taskId, member)
   assert.deepEqual(withdrawn, { deleted: true })

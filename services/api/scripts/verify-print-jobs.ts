@@ -55,6 +55,7 @@ import type { CreatePrintJobDto } from '../src/print-jobs/dto/create-print-job.d
 import { assertIsolatedVerificationDatabase } from './support/isolated-verification-database'
 import { buildRealPdf } from './support/minimal-pdf'
 import { verifyAiArtifactPrintPiiGate } from './support/ai-artifact-print-pii-gate'
+import { takeawayTtlProblem, urlExpiresAtMs } from './support/takeaway-ttl'
 
 // 静态门禁按源码顺序要求本调用先于任何 Prisma 客户端构造，含下方 claim 屏障的辅助连接。
 assertIsolatedVerificationDatabase()
@@ -968,16 +969,27 @@ async function main() {
     const takeaway = await printJobs.issueTakeawayUrl(created.taskId, {
       paymentSessionToken: await sessionFor(created.taskId),
     })
-    const takeawayMs = Date.parse(takeaway.expiresAt) - Date.now()
+    const takeawayProblem = takeawayTtlProblem(takeaway)
+    const takeawayParts = parseSignedContentUrl(takeaway.signedUrl)
     if (
       takeaway.orderId === created.orderId &&
-      takeaway.signedUrl.includes(`/files/`) &&
-      takeawayMs > 20 * 60 * 1000
+      takeawayParts.fileId === fileId &&
+      verifyFileSignature(takeawayParts.fileId, takeawayParts.expires, takeawayParts.sig) &&
+      takeawayProblem === null
     ) {
-      pass('8c. takeaway-url 本单归属可签发约 30 分钟签名 URL')
+      pass('8c. takeaway-url 本单归属可签发 10 分钟签名 URL，回包到期时刻就是地址的到期时刻')
     } else {
-      fail(`8c. takeaway 异常: ${JSON.stringify({ orderId: takeaway.orderId, expiresAt: takeaway.expiresAt, signedUrl: takeaway.signedUrl })}`)
+      fail(`8c. takeaway 异常: ${takeawayProblem ?? ''} ${JSON.stringify({ orderId: takeaway.orderId, expiresAt: takeaway.expiresAt, signedUrl: takeaway.signedUrl })}`)
     }
+    // 打印用的地址不跟着缩短：建单落库的那条仍约 30 分钟。
+    const ttlJob = await printJobs.create({ fileUrl: signFileUrl(fileId, 30 * 60 * 1000).url, fileName: 'print-url-ttl.pdf' }, { terminalId })
+    createdTaskIds.push(ttlJob.taskId)
+    const ttlRow = await prisma.printTask.findUnique({ where: { id: ttlJob.taskId }, select: { fileUrl: true } })
+    const ttlMs = urlExpiresAtMs(ttlRow?.fileUrl ?? '') - Date.now()
+    await prisma.printTask.update({ where: { id: ttlJob.taskId }, data: { status: 'cancelled' } })
+    await prisma.order.updateMany({ where: { printTaskId: ttlJob.taskId }, data: { taskStatus: 'cancelled' } })
+    if (ttlMs > 29 * 60 * 1000 && ttlMs <= 30 * 60 * 1000) pass('8c-2. 建单落库的打印地址仍约 30 分钟，不随带走地址缩短')
+    else fail(`8c-2. 建单落库的打印地址应约 30 分钟，实际 ${Math.round(ttlMs / 1000)} 秒`)
 
     const knownFailId = await createClaimAndFail('失败任务-可重提', '2018-01-01T00:00:00.000Z', 'PAPER_EMPTY', RAW_SENSITIVE_MESSAGE)
     const retryOrderBefore = await prisma.order.findFirst({ where: { printTaskId: knownFailId } })

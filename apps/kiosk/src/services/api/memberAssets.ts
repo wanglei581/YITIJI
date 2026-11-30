@@ -22,6 +22,7 @@ import type {
 } from '@ai-job-print/shared'
 import { FILE_RETENTION_CONSENT_VERSION } from '@ai-job-print/shared'
 import { isMemberSessionInvalidError, notifyMemberSessionExpired } from '../auth/memberSessionEvents'
+import { terminalAttributedFetch } from '../terminalAuth'
 import { API_BASE_URL, API_MODE } from './client'
 
 export class MemberAssetsApiError extends Error {
@@ -45,12 +46,13 @@ async function call<T>(
   token: string,
   method: 'GET' | 'DELETE' | 'PATCH' = 'GET',
   body?: unknown,
+  send: (input: string, init: RequestInit) => Promise<Response> = fetch,
 ): Promise<T> {
   let res: Response
   try {
     const headers: Record<string, string> = { Accept: 'application/json', Authorization: `Bearer ${token}` }
     if (body !== undefined) headers['Content-Type'] = 'application/json'
-    res = await fetch(`${API_BASE_URL}${path}`, {
+    res = await send(`${API_BASE_URL}${path}`, {
       method,
       headers,
       credentials: 'include',
@@ -211,4 +213,12 @@ export function updateMyDocumentRetention(
 /** 凭本人 token 换取文档的短期签名访问 URL（下载 / 预览）。 */
 export function fetchAccessUrl(path: string, token: string): Promise<FileAccessUrlResponse> {
   return call<FileAccessUrlResponse>(path, token)
+}
+
+/**
+ * 同 fetchAccessUrl，另带本机终端身份：拿到的地址要画成二维码给手机扫的页面用它，
+ * 服务端验过终端才按扫码带走的有效期封顶。没有终端身份时发出的请求与 fetchAccessUrl 相同。
+ */
+export function fetchTakeawayAccessUrl(path: string, token: string): Promise<FileAccessUrlResponse> {
+  return call<FileAccessUrlResponse>(path, token, 'GET', undefined, terminalAttributedFetch)
 }

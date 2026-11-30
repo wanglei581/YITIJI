@@ -514,6 +514,36 @@ test('download URL TTL never crosses file expiry and fails closed below one seco
   assert.equal(subsecond.calls().signedUrlCalls, 0)
 })
 
+test('takeaway cap only shortens the download URL: never past the cap, file lifetime or storage limit', async () => {
+  const requester = { kind: 'member' as const, endUserId: 'member-1' }
+  const other = { purpose: 'print_doc', retentionLockedReason: null }
+  const TAKEAWAY_SECONDS = 600
+
+  const longLived = makeFileAccessHarness(new Date(Date.now() + 24 * 60 * 60 * 1000), other)
+  const issuedAt = Date.now()
+  const capped = await longLived.service.getAccessUrl('contract-file-1', requester, 'inline', TAKEAWAY_SECONDS)
+  await longLived.service.signActiveDownload('contract-file-1', TAKEAWAY_SECONDS)
+  assert.deepEqual(longLived.calls().signedTtlSeconds, [600, 600])
+  const answeredMs = new Date(capped.response.expiresAt).getTime() - issuedAt
+  assert.ok(answeredMs > 590_000 && answeredMs <= 601_000, `回包到期时刻应约 10 分钟，实际 ${answeredMs}`)
+  // 打印链接是另一条，不跟着缩短。
+  const printMs = Number(new URL(capped.response.printFileUrl ?? '', 'http://local.test').searchParams.get('expires')) - issuedAt
+  assert.ok(printMs > 29 * 60_000 && printMs <= 30 * 60_000 + 1_000, `打印链接应约 30 分钟，实际 ${printMs}`)
+
+  const noExpiry = makeFileAccessHarness(null, other)
+  await noExpiry.service.getAccessUrl('contract-file-1', requester, 'inline', TAKEAWAY_SECONDS)
+  assert.deepEqual(noExpiry.calls().signedTtlSeconds, [600])
+
+  const nearExpiry = makeFileAccessHarness(new Date(Date.now() + 10_900), other)
+  await nearExpiry.service.getAccessUrl('contract-file-1', requester, 'inline', TAKEAWAY_SECONDS)
+  assert.deepEqual(nearExpiry.calls().signedTtlSeconds, [10])
+
+  // 封顶值比存储签名上限还大时不放宽。
+  const wideCap = makeFileAccessHarness(null, other)
+  await wideCap.service.getAccessUrl('contract-file-1', requester, 'inline', 7_200)
+  assert.deepEqual(wideCap.calls().signedTtlSeconds, [1800])
+})
+
 test('contract files without expiresAt fail closed while other files keep null-expiry semantics', async () => {
   const requester = { kind: 'member' as const, endUserId: 'member-1' }
   const malformedContract = makeFileAccessHarness(null)
