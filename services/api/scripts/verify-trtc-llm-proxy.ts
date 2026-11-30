@@ -1,10 +1,10 @@
 /**
  * verify:trtc-llm-proxy —— 数字人语音转发检查（TRTC_LLM_PROXY_ENABLED，默认关）
  *
- * 数字人的语音对话默认由腾讯云直接调大模型，文字通道的遮盖、违禁词、输出检查在那条路上一条都没有。
- * 转发打开后，腾讯云把每一轮发到我们自己的端点，查完才把整段话交给它去念。这里守的是：
+ * 数字人的语音对话默认由腾讯云直接调大模型。转发打开后，腾讯云把每一轮发到我们自己的端点，
+ * 遮盖、违禁词、输出检查与小青文字对话同一套，查完才把整段话交给它去念。这里守的是：
  *
- *   [A] 关着：发给腾讯云的 LLMConfig 一个字节都不变，端点不存在（404）。
+ *   [A] 关着：发给腾讯云的 LLMConfig 与门禁自己按改动前写法拼出来的逐字节相同，请求体其余部分也不变，端点不存在（404）。
  *   [B] 密钥：开着没配密钥起不来；没带、带错一律同一个 401，上游没被调用。
  *   [C] 输入：遮盖（含念成汉字的号码）、最新一句的输入检查、历史里没过检查的旧话换占位、调用方的其它字段一律不取。
  *   [D] 输出：查过才交出去，一个字都不提前放；超时 / 报错 / 空回复给现有提示句，状态 200，不漏上游细节。
@@ -53,11 +53,19 @@ const watchdog = setTimeout(() => {
 /** 会话登记不连 Redis：这里只看发给腾讯云的内容。 */
 const registry = { reserve: async () => undefined, activate: async () => undefined, sessionForTask: async () => null } as never
 
-/** 走真实 startSession，取它发给腾讯云的 LLMConfig 原文。 */
-async function sessionLlmConfig(tencent: FakeTencent): Promise<string> {
-  const before = tencent.payloads.length
+/** 走真实 startSession，取它发给腾讯云的请求体原文。 */
+async function sessionBody(tencent: FakeTencent): Promise<string> {
+  const before = tencent.bodies.length
   await new TrtcService(registry).startSession('verify_user')
-  return String(tencent.payloads[before]?.['LLMConfig'])
+  return tencent.bodies[before] ?? ''
+}
+const llmConfigOf = (body: string): string => String(jsonOf<{ LLMConfig: string }>(body).LLMConfig)
+const sessionLlmConfig = async (tencent: FakeTencent): Promise<string> => llmConfigOf(await sessionBody(tencent))
+
+/** 抹掉每次都不同的两样：会话号（房间号、机器人号由它派生）和机器人签名。其余原样，用来逐字节比。 */
+function stableBody(body: string): string {
+  const { SessionId, AgentConfig } = jsonOf<{ SessionId: string; AgentConfig: { UserSig: string } }>(body)
+  return [SessionId, AgentConfig?.UserSig].reduce<string>((text, value) => (value ? text.split(value).join('*') : text), body)
 }
 
 // ── [A] 关着 ─────────────────────────────────────────────────────────────────
@@ -90,13 +98,15 @@ async function offChecks(tencent: FakeTencent, capture: OutputCapture): Promise<
     ['非 DeepSeek 型号', { TRTC_LLM_MODEL: 'qwen-plus', TRTC_LLM_API_URL: QWEN }, legacyLlmConfig(TRTC_DEFAULT_SYSTEM_PROMPT, 'qwen-plus', QWEN)],
     ['整段 JSON 覆盖', { TRTC_LLM_CONFIG_JSON: JSON.stringify(override) }, JSON.stringify({ ...override, SystemPrompt: guarded('你是机构服务顾问。') })],
   ]
+  const plainBodies = new Map<string, string>()
   for (const [label, patch, expected] of variants) {
-    const plain = await withEnv({ ...CLEAN, ...patch }, () => sessionLlmConfig(tencent))
-    check(`A1 ${label}：没有这个开关时，发给腾讯云的与改动前逐字节相同`, plain === expected, plain.slice(0, 160))
+    const plain = await withEnv({ ...CLEAN, ...patch }, () => sessionBody(tencent))
+    check(`A1 ${label}：没有这个开关时，发给腾讯云的大模型配置与改动前的写法逐字节相同`, llmConfigOf(plain) === expected, llmConfigOf(plain).slice(0, 160))
     for (const value of ['', 'false', 'TRUE', '1', 'yes', 'on', 'true1']) {
-      const again = await withEnv({ ...CLEAN, ...patch, ...ON, TRTC_LLM_PROXY_ENABLED: value }, () => sessionLlmConfig(tencent))
-      check(`A2 ${label}：开关写成 ${JSON.stringify(value)} 时同样逐字节相同`, again === expected)
+      const again = await withEnv({ ...CLEAN, ...patch, ...ON, TRTC_LLM_PROXY_ENABLED: value }, () => sessionBody(tencent))
+      check(`A2 ${label}：开关写成 ${JSON.stringify(value)} 时同样逐字节相同，请求体其余部分也没变`, llmConfigOf(again) === expected && stableBody(again) === stableBody(plain))
     }
+    plainBodies.set(label, plain)
   }
   const off = await withEnv(CLEAN, () => buildTrtcSessionDelegatedConfigs())
   check('A3 关着时没有转发信息', off.llmProxy === null)
@@ -112,6 +122,11 @@ async function offChecks(tencent: FakeTencent, capture: OutputCapture): Promise<
   check('A6 生产模块在开关没开的进程里只有原来的控制器', controllers.length === 1 && controllers[0] === TrtcController)
   const started = capture.text().split('\n').filter((line) => line.includes('AI 会话已启动'))
   check('A7 关着时建会话的日志与以前一样，没有转发的字样', started.length > 0 && started.every((line) => /AI 会话已启动 room=\S+ task=verify-task/u.test(line) && !line.includes('llm=')), started[0] ?? '')
+  for (const [label, patch, expected] of variants) {
+    const on = await withEnv({ ...CLEAN, ...patch, ...ON }, () => sessionBody(tencent).catch(() => ''))
+    check(`A8 ${label}：阳性对照，真的打开就不一样，而且只有大模型配置这一项不一样`, on !== '' && llmConfigOf(on) !== expected
+      && stableBody(on).replace(JSON.stringify(llmConfigOf(on)), '') === stableBody(plainBodies.get(label) ?? '').replace(JSON.stringify(expected), ''))
+  }
 }
 
 // ── [B] 密钥 ─────────────────────────────────────────────────────────────────

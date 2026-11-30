@@ -82,6 +82,9 @@ export const TASK_ID = 'verify-task-id-do-not-log-0001'
 export const PAUSED = { code: 'AI_PAUSED', message: 'AI 服务暂停中，打印扫描照常' }
 export const EXHAUSTED = { code: 'AI_BUDGET_EXHAUSTED', message: '今天的 AI 服务额度已用完，明天恢复；打印、扫描等其他功能照常' }
 
+/** 一体机渠道约束只在招聘内容托管关着时才有。这里要看它送没送到上游，所以写死关；真实入口的子进程跟着继承。 */
+process.env['RECRUITMENT_CONTENT_HOSTING_ENABLED'] = 'false'
+
 /** 会话相关的变量先清干净，各用例只在这个底子上改。 */
 export const CLEAN: EnvPatch = {
   NODE_ENV: 'test', AI_ENDPOINT_ALLOWLIST: undefined, AI_ENDPOINT_ALLOWLIST_EXTRA: undefined, AI_FORBIDDEN_WORDS_FILE: undefined,
@@ -89,7 +92,7 @@ export const CLEAN: EnvPatch = {
   TENCENT_SECRET_KEY: 'verify-cloud-not-real', TRTC_REGION: 'ap-guangzhou', TRTC_TTS_CONFIG_JSON: undefined, TRTC_TTS_TYPE: undefined,
   TRTC_TTS_APP_ID: '1300000001', TRTC_LLM_TYPE: undefined, TRTC_LLM_MODEL: undefined, TRTC_LLM_API_KEY: MODEL_KEY, TRTC_LLM_API_URL: undefined,
   TRTC_LLM_CONFIG_JSON: undefined, TRTC_SYSTEM_PROMPT: undefined, TRTC_ROLE_SCOPE: undefined, AI_ASSISTANT_ROLE_SCOPE: undefined,
-  TRTC_FORBIDDEN_WORDS: CONFIGURED_WORD, AI_ASSISTANT_FORBIDDEN_WORDS: undefined, RECRUITMENT_CONTENT_HOSTING_ENABLED: 'false',
+  TRTC_FORBIDDEN_WORDS: CONFIGURED_WORD, AI_ASSISTANT_FORBIDDEN_WORDS: undefined,
   TRTC_LLM_PROXY_ENABLED: undefined, TRTC_LLM_PROXY_KEY: undefined, TRTC_LLM_PROXY_TIMEOUT_MS: undefined, KIOSK_PUBLIC_BASE_URL: undefined,
 }
 export const ON: EnvPatch = { TRTC_LLM_PROXY_ENABLED: 'true', TRTC_LLM_PROXY_KEY: PROXY_KEY, KIOSK_PUBLIC_BASE_URL: 'https://kiosk.verify-example.com' }
@@ -165,19 +168,22 @@ export async function startFakeUpstream(): Promise<FakeUpstream> {
 
 // ── 假腾讯云：截下 StartAIConversation ───────────────────────────────────────
 
-export interface FakeTencent { payloads: Array<Record<string, unknown>>; restore(): void }
+/** bodies 是请求体原文，逐字节比用它；payloads 是解析后的同一份。 */
+export interface FakeTencent { bodies: string[]; payloads: Array<Record<string, unknown>>; restore(): void }
 
 /** 只截发往腾讯云 TRTC 的请求，其余（本机假上游、Nest 应用）照旧走真 fetch。 */
 export function installFakeTencent(): FakeTencent {
   const realFetch = globalThis.fetch
+  const bodies: string[] = []
   const payloads: Array<Record<string, unknown>> = []
   globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
     const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url
     if (new URL(url).hostname !== 'trtc.tencentcloudapi.com') return realFetch(input, init)
+    bodies.push(String(init?.body))
     payloads.push(JSON.parse(String(init?.body)) as Record<string, unknown>)
     return Response.json({ Response: { TaskId: 'verify-task', RequestId: 'r' } })
   }) as typeof fetch
-  return { payloads, restore: () => { globalThis.fetch = realFetch } }
+  return { bodies, payloads, restore: () => { globalThis.fetch = realFetch } }
 }
 
 // ── 真 Nest 应用 ─────────────────────────────────────────────────────────────

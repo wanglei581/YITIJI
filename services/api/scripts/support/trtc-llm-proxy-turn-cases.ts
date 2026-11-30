@@ -97,6 +97,12 @@ export async function inputChecks(app: ProxyApp, upstream: FakeUpstream): Promis
     check('C6c 腾讯云把同一段提示词带回来：不重复加', (last().body.messages ?? []).filter((message) => message.role === 'system').length === 1
       && last().body.messages?.[0]?.content === system)
   })
+  const channelConstraint = kioskChannelConstraint()
+  await withEnv({ RECRUITMENT_CONTENT_HOSTING_ENABLED: 'true' }, async () => {
+    await speak(app.origin, [user(SAID.normal)])
+    check('C6e 私有化部署打开招聘内容托管时不加渠道约束，与小青文字对话同一个判断', channelConstraint.length > 0 && kioskChannelConstraint() === ''
+      && !last().raw.includes(channelConstraint) && String(last().body.messages?.[0]?.content).includes(DEVICE_FAULT_PROMPT_RULE))
+  })
   await withEnv({ TRTC_LLM_CONFIG_JSON: JSON.stringify({ LLMType: 'openai', Model: 'qwen-plus', APIKey: MODEL_KEY, APIUrl: upstream.url, SystemPrompt: '你是机构服务顾问。', Temperature: 0.3, MaxTokens: 120, ExtraBody: { enable_thinking: false } }) }, async () => {
     await speak(app.origin, [user(SAID.normal)])
     const body = last().body
@@ -125,8 +131,8 @@ export async function inputChecks(app: ProxyApp, upstream: FakeUpstream): Promis
   }))
   check('C10 遮盖做不干净：一个字都不送给上游，念失败句', maskReply.outcome === 'internal_error' && maskReply.text === TRTC_VOICE_UNAVAILABLE_MESSAGE
     && upstream.calls.length === beforeMask, `${maskReply.outcome} ${upstream.calls.length - beforeMask}`)
-  await speak(app.origin, [user('姓名：李四，帮我看看简历')])
-  check('C10b 阳性对照：平常的话照常送出，称呼不遮（与小青文字对话同一档）', upstream.calls.length === beforeMask + 1 && userTextsOf(last())[0] === '姓名：李四，帮我看看简历', userTextsOf(last()).join(' | '))
+  await speak(app.origin, [user('姓名：李四。帮我看看简历')])
+  check('C10b 阳性对照：平常的话照常送出，称呼不遮（与小青文字对话同一档）', upstream.calls.length === beforeMask + 1 && userTextsOf(last())[0] === '姓名：李四。帮我看看简历', userTextsOf(last()).join(' | '))
 }
 
 // ── [D] 输出 ─────────────────────────────────────────────────────────────────
