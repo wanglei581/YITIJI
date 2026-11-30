@@ -1,6 +1,6 @@
 {
   "api": {
-    "endpointCount": 709,
+    "endpointCount": 710,
     "endpoints": [
       {
         "controller": "services/api/src/benefit-activities/benefit-activities.controller.ts",
@@ -14991,6 +14991,20 @@
         "services": []
       },
       {
+        "controller": "services/api/src/trtc/trtc-llm-proxy.controller.ts",
+        "handler": "TrtcLlmProxyController.chatCompletions",
+        "method": "POST",
+        "models": [],
+        "path": "/api/v1/trtc/llm/chat/completions",
+        "roles": [],
+        "serviceFiles": [
+          "services/api/src/trtc/trtc-llm-proxy.service.ts"
+        ],
+        "services": [
+          "TrtcLlmProxyService"
+        ]
+      },
+      {
         "controller": "services/api/src/trtc/trtc.controller.ts",
         "handler": "TrtcController.startSession",
         "method": "POST",
@@ -15216,7 +15230,7 @@
   "apps": {
     "admin": {
       "entry": "apps/admin/src/main.tsx",
-      "reachableFileCount": 317,
+      "reachableFileCount": 318,
       "root": "apps/admin",
       "router": "apps/admin/src/routes/index.tsx",
       "routes": [
@@ -16011,7 +16025,7 @@
           "wrappers": []
         }
       ],
-      "sourceFileCount": 349
+      "sourceFileCount": 351
     },
     "kiosk": {
       "entry": "apps/kiosk/src/main.tsx",
@@ -22139,6 +22153,9 @@
     "apps/admin/src/routes/audit/auditColumns.tsx": [
       "apps/admin/scripts/verify-console-privacy-copy.mjs"
     ],
+    "apps/admin/src/routes/audit/auditFilters.ts": [
+      "apps/admin/scripts/verify-console-privacy-copy.mjs"
+    ],
     "apps/admin/src/routes/audit/auditPayloadLabels.ts": [
       "apps/admin/scripts/verify-console-privacy-copy.mjs"
     ],
@@ -27981,7 +27998,8 @@
       "services/api/scripts/verify-admin-session-revocation.ts",
       "services/api/scripts/verify-error-observability.ts",
       "services/api/scripts/verify-internal-login-real-redis.ts",
-      "services/api/scripts/verify-redis-degradation-truth.ts"
+      "services/api/scripts/verify-redis-degradation-truth.ts",
+      "services/api/scripts/verify-trtc-llm-proxy.ts"
     ],
     "services/api/scripts/support/branding-license-support.ts": [
       "services/api/scripts/verify-brand-logo-image.ts",
@@ -28150,6 +28168,9 @@
     ],
     "services/api/scripts/support/member-closure-verification.ts": [
       "services/api/scripts/verify-member-closure.ts"
+    ],
+    "services/api/scripts/support/member-wx-resignin-cases.ts": [
+      "services/api/scripts/verify-member-auth.ts"
     ],
     "services/api/scripts/support/miniapp-virtual-pay-concurrent-reconcile.ts": [
       "services/api/scripts/verify-miniapp-virtual-pay-postgres.ts",
@@ -28429,6 +28450,12 @@
       "services/api/scripts/verify-service-orders-settle.ts",
       "services/api/scripts/verify-wechat-refund-notify.ts",
       "services/api/scripts/verify-wechat-refund-regression.ts"
+    ],
+    "services/api/scripts/support/trtc-llm-proxy-fixture.ts": [
+      "services/api/scripts/verify-trtc-llm-proxy.ts"
+    ],
+    "services/api/scripts/support/trtc-llm-proxy-turn-cases.ts": [
+      "services/api/scripts/verify-trtc-llm-proxy.ts"
     ],
     "services/api/scripts/support/upload-session-verifier.ts": [
       "services/api/scripts/verify-upload-sessions-bind.ts",
@@ -29246,7 +29273,8 @@
       "services/api/scripts/verify-ai-safety-lexicon.ts",
       "services/api/scripts/verify-ai-usage-budget.ts",
       "services/api/scripts/verify-assistant-device-fault.ts",
-      "services/api/scripts/verify-llm-guard.ts"
+      "services/api/scripts/verify-llm-guard.ts",
+      "services/api/scripts/verify-trtc-llm-proxy.ts"
     ],
     "services/api/src/ai/llm/llm-http.ts": [
       "services/api/scripts/verify-ai-content-moderation.ts",
@@ -29698,14 +29726,16 @@
     "services/api/src/ai/safety/block-log.ts": [
       "services/api/scripts/verify-ai-safety-lexicon.ts",
       "services/api/scripts/verify-assistant-device-fault-intercept.ts",
-      "services/api/scripts/verify-assistant-policy-context.ts"
+      "services/api/scripts/verify-assistant-policy-context.ts",
+      "services/api/scripts/verify-trtc-llm-proxy.ts"
     ],
     "services/api/src/ai/safety/content-blocked.ts": [
       "services/api/scripts/verify-ai-safety-lexicon.ts"
     ],
     "services/api/src/ai/safety/device-fault.ts": [
       "services/api/scripts/verify-assistant-device-fault-intercept.ts",
-      "services/api/scripts/verify-assistant-device-fault.ts"
+      "services/api/scripts/verify-assistant-device-fault.ts",
+      "services/api/scripts/verify-trtc-llm-proxy.ts"
     ],
     "services/api/src/ai/safety/lexicon.seed.json": [
       "services/api/scripts/verify-ai-safety-lexicon.ts"
@@ -29768,7 +29798,8 @@
       "services/api/scripts/verify-admin-ops.ts",
       "services/api/scripts/verify-ai-usage-budget.ts",
       "services/api/scripts/verify-ai-usage-coverage.ts",
-      "services/api/scripts/verify-mock-interview-consent.ts"
+      "services/api/scripts/verify-mock-interview-consent.ts",
+      "services/api/scripts/verify-trtc-llm-proxy.ts"
     ],
     "services/api/src/ai/usage/ai-usage-retention.ts": [
       "services/api/scripts/verify-ai-usage-retention.ts",
@@ -33796,10 +33827,21 @@
     ],
     "services/api/src/trtc/digital-human-availability.ts": [
       "services/api/scripts/verify-ai-availability-alignment.ts",
-      "services/api/scripts/verify-q22b-digital-human-endpoint.ts"
+      "services/api/scripts/verify-q22b-digital-human-endpoint.ts",
+      "services/api/scripts/verify-trtc-llm-proxy.ts"
     ],
     "services/api/src/trtc/tencent-api.util.ts": [
       "services/api/scripts/verify-ai-endpoint-allowlist.ts"
+    ],
+    "services/api/src/trtc/trtc-delegated-endpoints.ts": [
+      "services/api/scripts/verify-trtc-llm-proxy.ts"
+    ],
+    "services/api/src/trtc/trtc-llm-proxy.controller.ts": [
+      "services/api/scripts/verify-ai-access.ts",
+      "services/api/scripts/verify-trtc-llm-proxy.ts"
+    ],
+    "services/api/src/trtc/trtc-llm-proxy.service.ts": [
+      "services/api/scripts/verify-trtc-llm-proxy.ts"
     ],
     "services/api/src/trtc/trtc-llm-safety.ts": [
       "services/api/scripts/verify-assistant-device-fault.ts"
@@ -33812,10 +33854,12 @@
       "services/api/scripts/verify-ai-access.ts",
       "services/api/scripts/verify-ai-availability-alignment.ts",
       "services/api/scripts/verify-ai-quota-coverage.ts",
+      "services/api/scripts/verify-trtc-llm-proxy.ts",
       "services/api/scripts/verify-trtc-ownership.ts",
       "services/api/scripts/verify-trtc-terminal-http.ts"
     ],
     "services/api/src/trtc/trtc.module.ts": [
+      "services/api/scripts/verify-trtc-llm-proxy.ts",
       "services/api/scripts/verify-trtc-ownership.ts",
       "services/api/scripts/verify-trtc-terminal-http.ts"
     ],
@@ -33829,6 +33873,7 @@
       "services/api/scripts/verify-llm-input-pii-mask.ts",
       "services/api/scripts/verify-llm-thinking-off.ts",
       "services/api/scripts/verify-q22b-digital-human-endpoint.ts",
+      "services/api/scripts/verify-trtc-llm-proxy.ts",
       "services/api/scripts/verify-trtc-ownership.ts",
       "services/api/scripts/verify-trtc-session-deadline.ts",
       "services/api/scripts/verify-trtc-terminal-http.ts"
@@ -34679,6 +34724,7 @@
         "files": [
           "apps/admin/src/routes/audit/AuditDetailDrawer.tsx",
           "apps/admin/src/routes/audit/auditColumns.tsx",
+          "apps/admin/src/routes/audit/auditFilters.ts",
           "apps/admin/src/routes/audit/auditPayloadLabels.ts",
           "apps/admin/src/routes/audit/auditPresentation.ts",
           "apps/admin/src/routes/audit/index.tsx",
@@ -42541,6 +42587,7 @@
           "services/api/src/scan-tasks/scan-tasks.controller.ts",
           "services/api/src/sync/sync.controller.ts",
           "services/api/src/terminals/terminals.controller.ts",
+          "services/api/src/trtc/trtc-llm-proxy.controller.ts",
           "services/api/src/trtc/trtc.controller.ts",
           "services/api/src/upload-sessions/upload-sessions.controller.ts"
         ],
@@ -47365,6 +47412,7 @@
         "absent": [],
         "dirs": [],
         "files": [
+          "services/api/scripts/support/member-wx-resignin-cases.ts",
           "services/api/src/app.module.ts",
           "services/api/src/common/auth/optional-end-user.ts",
           "services/api/src/common/crypto/phone-identity.ts",
@@ -53117,6 +53165,37 @@
         "absent": [],
         "dirs": [],
         "files": [
+          "services/api/scripts/support/boot-api-child.ts",
+          "services/api/scripts/support/trtc-llm-proxy-fixture.ts",
+          "services/api/scripts/support/trtc-llm-proxy-turn-cases.ts",
+          "services/api/src/ai/llm/llm-guard.ts",
+          "services/api/src/ai/safety/block-log.ts",
+          "services/api/src/ai/safety/device-fault.ts",
+          "services/api/src/ai/usage/ai-usage-meter.ts",
+          "services/api/src/trtc/digital-human-availability.ts",
+          "services/api/src/trtc/trtc-delegated-endpoints.ts",
+          "services/api/src/trtc/trtc-llm-proxy.controller.ts",
+          "services/api/src/trtc/trtc-llm-proxy.service.ts",
+          "services/api/src/trtc/trtc.controller.ts",
+          "services/api/src/trtc/trtc.module.ts",
+          "services/api/src/trtc/trtc.service.ts"
+        ],
+        "missing": []
+      },
+      "file": "services/api/scripts/verify-trtc-llm-proxy.ts",
+      "helper": false,
+      "inCi": true,
+      "package": "@ai-job-print/api",
+      "scriptNames": [
+        "@ai-job-print/api::verify:trtc-llm-proxy"
+      ],
+      "wired": true
+    },
+    {
+      "asserts": {
+        "absent": [],
+        "dirs": [],
+        "files": [
           "services/api/src/ai/ai.module.ts",
           "services/api/src/ai/llm/llm-config.service.ts",
           "services/api/src/app.module.ts",
@@ -53519,6 +53598,17 @@
       {
         "detail": "不在 apps/admin/src/main.tsx 的 import 闭包内，也不在路由表中",
         "file": "apps/admin/src/routes/alerts/useAutoRefresh.test.ts",
+        "kind": "test",
+        "mentions": [
+          "apps/admin/package.json"
+        ],
+        "risk": "high",
+        "scope": "admin",
+        "why": "仍被 CI / 门禁 / 包脚本引用：apps/admin/package.json"
+      },
+      {
+        "detail": "不在 apps/admin/src/main.tsx 的 import 闭包内，也不在路由表中",
+        "file": "apps/admin/src/routes/audit/auditFilters.test.ts",
         "kind": "test",
         "mentions": [
           "apps/admin/package.json"

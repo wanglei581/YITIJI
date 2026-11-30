@@ -72,7 +72,7 @@ _（空）_
 
 ## 反向索引：文件 → 断言它的门禁
 
-**改文件前查这里**，就知道会红哪条门禁。共 2358 个文件被至少一条门禁断言。
+**改文件前查这里**，就知道会红哪条门禁。共 2365 个文件被至少一条门禁断言。
 
 命令行版本（推荐，支持前缀匹配）：
 ```bash
@@ -188,7 +188,7 @@ node scripts/project-graph-query.mjs file <路径>
 </details>
 
 <details>
-<summary><code>apps/admin/src/</code> — 197 个文件</summary>
+<summary><code>apps/admin/src/</code> — 198 个文件</summary>
 
 | 文件 | 被这些门禁断言 |
 | --- | --- |
@@ -219,6 +219,7 @@ node scripts/project-graph-query.mjs file <路径>
 | `apps/admin/src/routes/alerts/index.tsx` | `verify-feedback-sla.mjs`<br/>`verify-service-desk-dashboard-ui.mjs` |
 | `apps/admin/src/routes/audit/AuditDetailDrawer.tsx` | `verify-console-privacy-copy.mjs` |
 | `apps/admin/src/routes/audit/auditColumns.tsx` | `verify-console-privacy-copy.mjs` |
+| `apps/admin/src/routes/audit/auditFilters.ts` | `verify-console-privacy-copy.mjs` |
 | `apps/admin/src/routes/audit/auditPayloadLabels.ts` | `verify-console-privacy-copy.mjs` |
 | `apps/admin/src/routes/audit/auditPresentation.ts` | `verify-console-privacy-copy.mjs` |
 | `apps/admin/src/routes/audit/index.tsx` | `verify-admin-partner-contact-phone-ui.mjs`<br/>`verify-console-privacy-copy.mjs` |
@@ -2399,7 +2400,7 @@ node scripts/project-graph-query.mjs file <路径>
 </details>
 
 <details>
-<summary><code>services/api/scripts/</code> — 205 个文件</summary>
+<summary><code>services/api/scripts/</code> — 208 个文件</summary>
 
 | 文件 | 被这些门禁断言 |
 | --- | --- |
@@ -2447,7 +2448,7 @@ node scripts/project-graph-query.mjs file <路径>
 | `services/api/scripts/support/admin-phone-transfer-security-cases.ts` | `verify-admin-phone-transfer.ts` |
 | `services/api/scripts/support/admin-phone-transfer-static-contract.ts` | `verify-admin-phone-transfer.ts` |
 | `services/api/scripts/support/ai-artifact-print-pii-gate.ts` | `verify-print-jobs.ts` |
-| `services/api/scripts/support/boot-api-child.ts` | `verify-admin-session-revocation.ts`<br/>`verify-error-observability.ts`<br/>`verify-internal-login-real-redis.ts`<br/>`verify-redis-degradation-truth.ts` |
+| `services/api/scripts/support/boot-api-child.ts` | `verify-admin-session-revocation.ts`<br/>`verify-error-observability.ts`<br/>`verify-internal-login-real-redis.ts`<br/>`verify-redis-degradation-truth.ts`<br/>`verify-trtc-llm-proxy.ts` |
 | `services/api/scripts/support/branding-license-support.ts` | `verify-brand-logo-image.ts`<br/>`verify-branding.ts`<br/>`verify-license-state.ts` |
 | `services/api/scripts/support/content-pipeline-fixtures.ts` | `verify-content-pipeline-e2e.ts` |
 | `services/api/scripts/support/content-pipeline-harness.ts` | `verify-content-pipeline-e2e.ts`<br/>`verify-org-device-alert-http.ts`<br/>`verify-print-reliability-http.ts` |
@@ -2465,6 +2466,7 @@ node scripts/project-graph-query.mjs file <路径>
 | `services/api/scripts/support/llm-pii-callsite-checks.ts` | `verify-llm-input-pii-mask.ts` |
 | `services/api/scripts/support/member-closure-invoices.ts` | `verify-member-closure.ts` |
 | `services/api/scripts/support/member-closure-verification.ts` | `verify-member-closure.ts` |
+| `services/api/scripts/support/member-wx-resignin-cases.ts` | `verify-member-auth.ts` |
 | `services/api/scripts/support/miniapp-virtual-pay-concurrent-reconcile.ts` | `verify-miniapp-virtual-pay-postgres.ts`<br/>`verify-miniapp-virtual-pay.ts` |
 | `services/api/scripts/support/miniapp-virtual-pay-credits.ts` | `verify-miniapp-virtual-pay.ts` |
 | `services/api/scripts/support/miniapp-virtual-pay-delivery.ts` | `verify-miniapp-virtual-pay-postgres.ts`<br/>`verify-miniapp-virtual-pay.ts` |
@@ -2526,6 +2528,8 @@ node scripts/project-graph-query.mjs file <路径>
 | `services/api/scripts/support/service-order-verify-fixture.ts` | `verify-service-order-sandbox-simulate.ts`<br/>`verify-service-orders-charge.ts`<br/>`verify-service-orders-concurrency.ts`<br/>`verify-service-orders-settle.ts`<br/>`verify-service-orders.ts` |
 | `services/api/scripts/support/sqlite-cli.ts` | `verify-scan-tasks.ts` |
 | `services/api/scripts/support/terminal-charge-fixture.ts` | `verify-admin-billing.ts`<br/>`verify-admin-print-scan.ts`<br/>`verify-career-plan-degraded.ts`<br/>`verify-copy-c1b.ts`<br/>`verify-free-print-quota.ts`<br/>`verify-kiosk-cashier-ui.ts`<br/>`verify-member-order-timeline.ts`<br/>`verify-member-print-order-idempotency-http.ts`<br/>`verify-member-print-order-idempotency.ts`<br/>`verify-miniapp-cloud-print-m2.ts`<br/>`verify-order.ts`<br/>`verify-package-order-fulfillment.ts`<br/>`verify-package-order-idempotency-http.ts`<br/>`verify-package-order-idempotency.ts`<br/>`verify-payment-flow.ts`<br/>`verify-payment-real-channels.ts`<br/>`verify-pickup-code-resume.ts`<br/>`verify-pickup-code-share.ts`<br/>`verify-pricing.ts`<br/>`verify-print-color-duplex-capability.ts`<br/>`verify-print-jobs.ts`<br/>`verify-refund-idempotent.ts`<br/>`verify-refund-real-channels.ts`<br/>`verify-service-order-interview-report.ts`<br/>`verify-service-orders-concurrency.ts`<br/>`verify-service-orders-settle.ts`<br/>`verify-wechat-refund-notify.ts`<br/>`verify-wechat-refund-regression.ts` |
+| `services/api/scripts/support/trtc-llm-proxy-fixture.ts` | `verify-trtc-llm-proxy.ts` |
+| `services/api/scripts/support/trtc-llm-proxy-turn-cases.ts` | `verify-trtc-llm-proxy.ts` |
 | `services/api/scripts/support/upload-session-verifier.ts` | `verify-upload-sessions-bind.ts`<br/>`verify-upload-sessions-faults.ts`<br/>`verify-upload-sessions-member-file.ts`<br/>`verify-upload-sessions-signature.ts`<br/>`verify-upload-sessions.ts` |
 | `services/api/scripts/support/verify-policy-scope-env.cjs` | `verify-policy-scope.ts` |
 | `services/api/scripts/unpublish-demo-companies.ts` | `verify-demo-company-unpublish.ts` |
@@ -2612,7 +2616,7 @@ node scripts/project-graph-query.mjs file <路径>
 </details>
 
 <details>
-<summary><code>services/api/src/</code> — 763 个文件</summary>
+<summary><code>services/api/src/</code> — 766 个文件</summary>
 
 | 文件 | 被这些门禁断言 |
 | --- | --- |
@@ -2697,7 +2701,7 @@ node scripts/project-graph-query.mjs file <路径>
 | `services/api/src/ai/llm/llm-chat.service.ts` | `verify-ai-config.ts`<br/>`verify-ai-content-moderation.ts`<br/>`verify-ai-cost-coverage.ts`<br/>`verify-ai-endpoint-allowlist.ts`<br/>`verify-ai-safety-aigc.ts`<br/>`verify-ai-safety-lexicon.ts`<br/>`verify-ai-user-text-retention.ts`<br/>`verify-assistant-device-fault-intercept.ts`<br/>`verify-assistant-device-fault.ts`<br/>`verify-assistant-policy-context.ts`<br/>`verify-assistant-provider-label.ts`<br/>`verify-assistant-voice.ts`<br/>`verify-conversation-epoch-ttl.ts`<br/>`verify-conversation-memory-forget-inflight.ts`<br/>`verify-conversation-memory-forget-logout-switch.ts`<br/>`verify-conversation-memory-forget.ts`<br/>`verify-llm-account-unavailable.ts`<br/>`verify-llm-input-pii-mask.ts`<br/>`verify-toolbox-ai-skill-intents.ts` |
 | `services/api/src/ai/llm/llm-config.service.ts` | `verify-ai-availability-alignment.ts`<br/>`verify-ai-config.ts`<br/>`verify-ai-endpoint-allowlist.ts`<br/>`verify-ai-feature-keys.ts`<br/>`verify-ai-platform-degradation.ts`<br/>`verify-ai-safety-aigc.ts`<br/>`verify-ai-safety-lexicon.ts`<br/>`verify-assess-isolation.ts`<br/>`verify-assistant-policy-context.ts`<br/>`verify-conversation-memory-forget.ts`<br/>`verify-kiosk-ai-capabilities.ts`<br/>`verify-llm-connectivity.ts`<br/>`verify-llm-thinking-off.ts`<br/>`verify-mask-outbound-harness.ts`<br/>`verify-print-param-suggestion.ts`<br/>`verify-q22b-digital-human-endpoint.ts`<br/>`verify-q22b-manual-interview-http.ts`<br/>`verify-trtc-ownership.ts`<br/>`verify-trtc-terminal-http.ts` |
 | `services/api/src/ai/llm/llm-failure.ts` | `verify-ai-endpoint-allowlist.ts`<br/>`verify-llm-account-unavailable.ts`<br/>`verify-q22b-digital-human-endpoint.ts` |
-| `services/api/src/ai/llm/llm-guard.ts` | `verify-ai-content-moderation.ts`<br/>`verify-ai-safety-aigc.ts`<br/>`verify-ai-safety-lexicon.ts`<br/>`verify-ai-usage-budget.ts`<br/>`verify-assistant-device-fault.ts`<br/>`verify-llm-guard.ts` |
+| `services/api/src/ai/llm/llm-guard.ts` | `verify-ai-content-moderation.ts`<br/>`verify-ai-safety-aigc.ts`<br/>`verify-ai-safety-lexicon.ts`<br/>`verify-ai-usage-budget.ts`<br/>`verify-assistant-device-fault.ts`<br/>`verify-llm-guard.ts`<br/>`verify-trtc-llm-proxy.ts` |
 | `services/api/src/ai/llm/llm-http.ts` | `verify-ai-content-moderation.ts`<br/>`verify-ai-endpoint-allowlist.ts`<br/>`verify-ai-throttle-dimension.ts`<br/>`verify-ai-usage-budget.ts`<br/>`verify-ai-usage-coverage.ts`<br/>`verify-llm-timeout-concurrency.ts` |
 | `services/api/src/ai/llm/llm-presets.ts` | `verify-llm-input-pii-mask.ts` |
 | `services/api/src/ai/providers/claude.provider.stub.ts` | `verify-ai-cost-runtime.ts` |
@@ -2767,9 +2771,9 @@ node scripts/project-graph-query.mjs file <路径>
 | `services/api/src/ai/resume/self-assessment.types.ts` | `verify-self-assessment-consent-source.mjs`<br/>`verify-ai-quota-coverage.ts`<br/>`verify-ai-safety-lexicon.ts`<br/>`verify-assess-isolation.ts`<br/>`verify-compliance.ts`<br/>`verify-self-assessment-ai-gate.ts` |
 | `services/api/src/ai/safety/ai-safety-lexicon.controller.ts` | `verify-ai-safety-lexicon.ts` |
 | `services/api/src/ai/safety/ai-safety-lexicon.service.ts` | `verify-ai-safety-lexicon.ts` |
-| `services/api/src/ai/safety/block-log.ts` | `verify-ai-safety-lexicon.ts`<br/>`verify-assistant-device-fault-intercept.ts`<br/>`verify-assistant-policy-context.ts` |
+| `services/api/src/ai/safety/block-log.ts` | `verify-ai-safety-lexicon.ts`<br/>`verify-assistant-device-fault-intercept.ts`<br/>`verify-assistant-policy-context.ts`<br/>`verify-trtc-llm-proxy.ts` |
 | `services/api/src/ai/safety/content-blocked.ts` | `verify-ai-safety-lexicon.ts` |
-| `services/api/src/ai/safety/device-fault.ts` | `verify-assistant-device-fault-intercept.ts`<br/>`verify-assistant-device-fault.ts` |
+| `services/api/src/ai/safety/device-fault.ts` | `verify-assistant-device-fault-intercept.ts`<br/>`verify-assistant-device-fault.ts`<br/>`verify-trtc-llm-proxy.ts` |
 | `services/api/src/ai/safety/lexicon.seed.json` | `verify-ai-safety-lexicon.ts` |
 | `services/api/src/ai/safety/matcher.ts` | `verify-ai-safety-lexicon.ts` |
 | `services/api/src/ai/safety/normalize.ts` | `verify-ai-safety-lexicon.ts` |
@@ -2782,7 +2786,7 @@ node scripts/project-graph-query.mjs file <路径>
 | `services/api/src/ai/usage/ai-pricing.ts` | `verify-ai-usage-budget.ts`<br/>`verify-ai-usage-coverage.ts` |
 | `services/api/src/ai/usage/ai-request-context.middleware.ts` | `verify-ai-safety-lexicon.ts`<br/>`verify-ai-usage-budget.ts`<br/>`verify-ai-usage-coverage.ts` |
 | `services/api/src/ai/usage/ai-usage-context.ts` | `verify-ai-public-quota.ts`<br/>`verify-ai-quota-api.ts`<br/>`verify-ai-quota.ts`<br/>`verify-ai-usage-budget.ts`<br/>`verify-ai-usage-coverage.ts`<br/>`verify-assistant-device-fault-intercept.ts`<br/>`verify-assistant-device-fault.ts`<br/>`verify-assistant-policy-context.ts`<br/>`verify-policy-scope.ts` |
-| `services/api/src/ai/usage/ai-usage-meter.ts` | `verify-admin-ops.ts`<br/>`verify-ai-usage-budget.ts`<br/>`verify-ai-usage-coverage.ts`<br/>`verify-mock-interview-consent.ts` |
+| `services/api/src/ai/usage/ai-usage-meter.ts` | `verify-admin-ops.ts`<br/>`verify-ai-usage-budget.ts`<br/>`verify-ai-usage-coverage.ts`<br/>`verify-mock-interview-consent.ts`<br/>`verify-trtc-llm-proxy.ts` |
 | `services/api/src/ai/usage/ai-usage-retention.ts` | `verify-ai-usage-retention.ts`<br/>`verify-member-data-request-contract.ts` |
 | `services/api/src/ai/usage/ai-usage-summary.ts` | `verify-admin-ai-usage-contract.mjs`<br/>`verify-ai-usage-budget.ts` |
 | `services/api/src/ai/usage/ai-usage.module.ts` | `verify-ai-usage-budget.ts`<br/>`verify-ai-usage-coverage.ts` |
@@ -3353,13 +3357,16 @@ node scripts/project-graph-query.mjs file <路径>
 | `services/api/src/terminals/toolbox-governance.ts` | `verify-toolbox-micro-app-platform.ts`<br/>`verify-toolbox-review-workflow.ts` |
 | `services/api/src/terminals/toolbox-policy.ts` | `verify-terminal-device-config.ts`<br/>`verify-toolbox-micro-app-platform.ts` |
 | `services/api/src/terminals/toolbox-projection.ts` | `verify-toolbox-review-workflow.ts` |
-| `services/api/src/trtc/digital-human-availability.ts` | `verify-ai-availability-alignment.ts`<br/>`verify-q22b-digital-human-endpoint.ts` |
+| `services/api/src/trtc/digital-human-availability.ts` | `verify-ai-availability-alignment.ts`<br/>`verify-q22b-digital-human-endpoint.ts`<br/>`verify-trtc-llm-proxy.ts` |
 | `services/api/src/trtc/tencent-api.util.ts` | `verify-ai-endpoint-allowlist.ts` |
+| `services/api/src/trtc/trtc-delegated-endpoints.ts` | `verify-trtc-llm-proxy.ts` |
+| `services/api/src/trtc/trtc-llm-proxy.controller.ts` | `verify-ai-access.ts`<br/>`verify-trtc-llm-proxy.ts` |
+| `services/api/src/trtc/trtc-llm-proxy.service.ts` | `verify-trtc-llm-proxy.ts` |
 | `services/api/src/trtc/trtc-llm-safety.ts` | `verify-assistant-device-fault.ts` |
 | `services/api/src/trtc/trtc-session-registry.service.ts` | `verify-ai-safety-lexicon.ts`<br/>`verify-trtc-session-deadline.ts` |
-| `services/api/src/trtc/trtc.controller.ts` | `verify-ai-access.ts`<br/>`verify-ai-availability-alignment.ts`<br/>`verify-ai-quota-coverage.ts`<br/>`verify-trtc-ownership.ts`<br/>`verify-trtc-terminal-http.ts` |
-| `services/api/src/trtc/trtc.module.ts` | `verify-trtc-ownership.ts`<br/>`verify-trtc-terminal-http.ts` |
-| `services/api/src/trtc/trtc.service.ts` | `verify-ai-availability-alignment.ts`<br/>`verify-ai-endpoint-allowlist.ts`<br/>`verify-ai-quota-coverage.ts`<br/>`verify-ai-safety-aigc.ts`<br/>`verify-ai-safety-lexicon.ts`<br/>`verify-assistant-device-fault.ts`<br/>`verify-llm-input-pii-mask.ts`<br/>`verify-llm-thinking-off.ts`<br/>`verify-q22b-digital-human-endpoint.ts`<br/>`verify-trtc-ownership.ts`<br/>`verify-trtc-session-deadline.ts`<br/>`verify-trtc-terminal-http.ts` |
+| `services/api/src/trtc/trtc.controller.ts` | `verify-ai-access.ts`<br/>`verify-ai-availability-alignment.ts`<br/>`verify-ai-quota-coverage.ts`<br/>`verify-trtc-llm-proxy.ts`<br/>`verify-trtc-ownership.ts`<br/>`verify-trtc-terminal-http.ts` |
+| `services/api/src/trtc/trtc.module.ts` | `verify-trtc-llm-proxy.ts`<br/>`verify-trtc-ownership.ts`<br/>`verify-trtc-terminal-http.ts` |
+| `services/api/src/trtc/trtc.service.ts` | `verify-ai-availability-alignment.ts`<br/>`verify-ai-endpoint-allowlist.ts`<br/>`verify-ai-quota-coverage.ts`<br/>`verify-ai-safety-aigc.ts`<br/>`verify-ai-safety-lexicon.ts`<br/>`verify-assistant-device-fault.ts`<br/>`verify-llm-input-pii-mask.ts`<br/>`verify-llm-thinking-off.ts`<br/>`verify-q22b-digital-human-endpoint.ts`<br/>`verify-trtc-llm-proxy.ts`<br/>`verify-trtc-ownership.ts`<br/>`verify-trtc-session-deadline.ts`<br/>`verify-trtc-terminal-http.ts` |
 | `services/api/src/upload-sessions/upload-scene.ts` | `verify-upload-scene.ts` |
 | `services/api/src/upload-sessions/upload-session-object-delete.ts` | `verify-upload-sessions.ts` |
 | `services/api/src/upload-sessions/upload-sessions.controller.ts` | `verify-ai-access.ts`<br/>`verify-multipart-field-nesting.ts`<br/>`verify-upload-sessions-member-file.ts`<br/>`verify-upload-sessions.ts` |
