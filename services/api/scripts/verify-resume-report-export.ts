@@ -273,7 +273,7 @@ async function main(): Promise<void> {
   let callers: TakeawayCallers | undefined
 
   try {
-    callers = await takeawayCallers(prisma)
+    const from = callers = await takeawayCallers(prisma)
     await prisma.aiResumeResult.deleteMany({ where: { taskId: { in: taskIds } } })
     await prisma.endUser.deleteMany({ where: { id: { in: [userA, userB] } } })
     await prisma.endUser.create({
@@ -333,12 +333,14 @@ async function main(): Promise<void> {
       },
     ] })
 
-    const memberResult = await controller.export(memberTask, { kind: 'diagnosis_report' }, {
-      headers: { authorization: 'Bearer member-a' },
-    })
-    fileIds.push(memberResult.fileId)
+    const exportFrom = async (terminalHeaders: Record<string, string>, kind: 'diagnosis_report' | 'change_list', taskId = memberTask, headers: Record<string, string> = { authorization: 'Bearer member-a' }) => {
+      const result = await from.run(terminalHeaders, () => controller.export(taskId, { kind }, { headers }))
+      fileIds.push(result.fileId)
+      return result
+    }
+    const memberResult = await exportFrom(from.kiosk, 'diagnosis_report')
     const memberTtlProblem = takeawayTtlProblem(memberResult)
-    assert(memberTtlProblem === null, `诊断报告扫码带走：下载地址 10 分钟、打印链接仍约 30 分钟（${memberTtlProblem ?? '合格'}）`)
+    assert(memberTtlProblem === null, `一体机导出诊断报告：下载地址 10 分钟、打印链接仍约 30 分钟（${memberTtlProblem ?? '合格'}）`)
     const memberFile = await prisma.fileObject.findUnique({ where: { id: memberResult.fileId } })
     const memberBuffer = await readFile(join(storageDir, memberFile!.storageKey))
     const diagnosisText = await pdfText(memberBuffer)
@@ -366,12 +368,9 @@ async function main(): Promise<void> {
     // 一体机「已确认版本」的带走二维码走预览地址：只封一体机的请求，小程序照旧。
     await verifyPreviewUrlTakeaway({ prisma, files, audit, callers, endUserId: userA, fileId: memberResult.fileId, assert })
 
-    const changeResult = await controller.export(memberTask, { kind: 'change_list' }, {
-      headers: { authorization: 'Bearer member-a' },
-    })
-    fileIds.push(changeResult.fileId)
+    const changeResult = await exportFrom(from.kiosk, 'change_list')
     const changeTtlProblem = takeawayTtlProblem(changeResult)
-    assert(changeTtlProblem === null, `修改清单扫码带走：下载地址 10 分钟、打印链接仍约 30 分钟（${changeTtlProblem ?? '合格'}）`)
+    assert(changeTtlProblem === null, `一体机导出修改清单：下载地址 10 分钟、打印链接仍约 30 分钟（${changeTtlProblem ?? '合格'}）`)
     const changeFile = await prisma.fileObject.findUnique({ where: { id: changeResult.fileId } })
     const changeBuffer = await readFile(join(storageDir, changeFile!.storageKey))
     const changeText = await pdfText(changeBuffer)
@@ -382,12 +381,17 @@ async function main(): Promise<void> {
       '修改清单：复用已存在 optimize before/after，不触发临时生成',
     )
 
-    const anonymousResult = await controller.export(anonymousTask, { kind: 'diagnosis_report' }, {
-      headers: { 'x-resume-access-token': anonymousToken },
-    })
-    fileIds.push(anonymousResult.fileId)
+    const anonymousResult = await exportFrom(from.kiosk, 'diagnosis_report', anonymousTask, { 'x-resume-access-token': anonymousToken })
     const anonymousTtlProblem = takeawayTtlProblem(anonymousResult)
-    assert(anonymousTtlProblem === null, `未登录导出扫码带走：下载地址 10 分钟、打印链接仍约 30 分钟（${anonymousTtlProblem ?? '合格'}）`)
+    assert(anonymousTtlProblem === null, `一体机未登录导出：下载地址 10 分钟、打印链接仍约 30 分钟（${anonymousTtlProblem ?? '合格'}）`)
+    for (const kind of ['diagnosis_report', 'change_list'] as const) {
+      const phoneTtlProblem = takeawayTtlProblem(await exportFrom(from.phone, kind), Date.now(), 30)
+      assert(phoneTtlProblem === null, `小程序导出${kind === 'change_list' ? '修改清单' : '诊断报告'}：下载地址照旧约 30 分钟（${phoneTtlProblem ?? '合格'}）`)
+    }
+    for (const { label, headers } of from.unverified) {
+      const problem = takeawayTtlProblem(await exportFrom(headers, 'diagnosis_report'), Date.now(), 30)
+      assert(problem === null, `导出诊断报告：${label}，按不是一体机处理，照旧约 30 分钟（${problem ?? '合格'}）`)
+    }
     const anonymousFile = await prisma.fileObject.findUnique({ where: { id: anonymousResult.fileId } })
     const anonymousPathOk = Boolean(
       !anonymousResult.savedToDocuments && anonymousFile?.endUserId === null && anonymousFile.ownerType === 'system' &&

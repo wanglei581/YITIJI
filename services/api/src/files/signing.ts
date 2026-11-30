@@ -28,7 +28,7 @@ export const PRINT_ARTIFACT_URL_TTL_MS = 30 * 60 * 1000
 /**
  * 「扫码带走」的下载地址最长有效 10 分钟（秒）：页面把下载地址画成二维码的，服务端一律按它封顶。
  * 经文件服务签发的，文件寿命或存储签名上限更短时取更短的。打印链接（printFileUrl）不在此列，仍是上面的 30 分钟。
- * 预览地址小程序也在用，只封已验过终端身份的一体机请求（takeaway-ttl.ts）。
+ * 预览地址、简历导出、诊断报告导出小程序也在用，只封已验过终端身份的一体机请求（takeaway-ttl.ts）。
  * 哪些页面画这种二维码、对应哪个签发点，登记在一体机门禁 verify:ai-artifact-print-url-contract。
  */
 export const TAKEAWAY_URL_MAX_TTL_SECONDS = 10 * 60

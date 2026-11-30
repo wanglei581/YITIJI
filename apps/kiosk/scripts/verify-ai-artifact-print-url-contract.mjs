@@ -273,15 +273,18 @@ else fail(`产物打印链接退回默认有效期：${regressions.join(', ')}`)
 // ── 扫码带走的下载地址最长 10 分钟（2026-11-30）───────────────────────────────
 // 一体机上把下载地址画成二维码的地方逐个登记，每处对上服务端的签发点。新加一处没登记就红：
 // 先确认那条地址在服务端按 10 分钟封顶了，再来登记。政策清单是公开内容，不在此列。
-// 预览地址小程序也在用，服务端只封已验过终端身份的一体机请求（kioskTakeawayMaxTtlSeconds），所以页面必须带着终端身份去换。
+// 预览地址、简历导出、诊断报告导出小程序也在用，服务端只封已验过终端身份的一体机请求（kioskTakeawayMaxTtlSeconds），
+// 所以页面必须带着终端身份去要：预览地址在下面核对，两个导出接口由 verify:ai-requests-terminal-session 守着。
+// 其余几处小程序不用那条下载地址（只拿文件编号去打印）或根本不调，一律封顶。
 // 时长本身由服务端门禁真跑（verify:print-jobs / cos:files / resume-generate / resume-export-formats /
 // resume-report-export / mock-interview / self-assessment-consent / launch-audit-p5）。
 expectMatch(signingSource, /export const TAKEAWAY_URL_MAX_TTL_SECONDS = 10 \* 60\b/, 'signing.ts 定义扫码带走的下载地址最长 10 分钟')
-const CAPPED_UPLOAD = (createdBy) => new RegExp(`createdBy: '${createdBy}',\\s*downloadUrlMaxTtlSeconds: TAKEAWAY_URL_MAX_TTL_SECONDS,`)
-const CAPPED_RESIGN = /signActiveDownload\(uploaded\.fileId, TAKEAWAY_URL_MAX_TTL_SECONDS\)/
+const KIOSK_ONLY = 'await kioskTakeawayMaxTtlSeconds\\(\\)'
+const CAPPED_UPLOAD = (createdBy, cap = 'TAKEAWAY_URL_MAX_TTL_SECONDS') => new RegExp(`createdBy: '${createdBy}',\\s*downloadUrlMaxTtlSeconds: ${cap},`)
+const CAPPED_RESIGN = new RegExp(`signActiveDownload\\(uploaded\\.fileId, ${KIOSK_ONLY}\\)`)
 const TAKEAWAY_SIGNERS = {
-  resumeExport: ['services/api/src/ai/ai.service.ts', [CAPPED_UPLOAD('ai_resume_generate'), CAPPED_RESIGN]],
-  reportExport: ['services/api/src/ai/resume-report-export.controller.ts', [CAPPED_UPLOAD('ai_resume_diagnosis_export'), CAPPED_RESIGN]],
+  resumeExport: ['services/api/src/ai/ai.service.ts', [CAPPED_UPLOAD('ai_resume_generate', KIOSK_ONLY), CAPPED_RESIGN]],
+  reportExport: ['services/api/src/ai/resume-report-export.controller.ts', [CAPPED_UPLOAD('ai_resume_diagnosis_export', KIOSK_ONLY), CAPPED_RESIGN]],
   selfAssessment: ['services/api/src/ai/resume/self-assessment.service.ts', [CAPPED_UPLOAD('self_assessment')]],
   interviewReport: ['services/api/src/mock-interview/mock-interview.service.ts', [CAPPED_UPLOAD('mock_interview_report')]],
   interviewTranscript: ['services/api/src/mock-interview/interview-transcript-print.service.ts', [CAPPED_UPLOAD('mock_interview_transcript')]],
