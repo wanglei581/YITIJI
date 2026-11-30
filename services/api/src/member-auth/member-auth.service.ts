@@ -517,14 +517,19 @@ export class MemberAuthService {
 
   /**
    * 已绑定微信的会员静默续签。复用 fetchWxOpenId，按 openid 找存量账号。
-   * 找不到 → 401 MEMBER_NOT_BOUND；禁用 → 403 ACCOUNT_UNAVAILABLE。
+   * 找不到 → 401 MEMBER_NOT_BOUND；不是客户端要续的那一位 → 401 MEMBER_SESSION_EXPIRED；禁用 → 403 ACCOUNT_UNAVAILABLE。
    * 不在这里创建会员、不绑定手机、不重签法务同意。
    */
-  async wxResignin(code: string): Promise<MemberLoginResult> {
+  async wxResignin(code: string, expectedEndUserId?: string | null): Promise<MemberLoginResult> {
     const openid = await this.fetchWxOpenId(code)
     const user = await this.prisma.endUser.findUnique({ where: { wxOpenId: openid } })
     if (!user) {
       throw this.loginFailed('MEMBER_NOT_BOUND', '当前微信未绑定会员，请先登录')
+    }
+    // 续签只续同一位：这个微信绑的不是客户端要续的那一位，就请本人重新登录。
+    // 先于账号状态判断：另一位的账号状态不带给他，也不更新那一位的登录时间、不签发会话。
+    if (expectedEndUserId != null && expectedEndUserId !== user.id) {
+      throw this.loginFailed('MEMBER_SESSION_EXPIRED', '会话已失效,请重新登录')
     }
     if (!user.enabled || user.status !== 'active') {
       throw this.accountUnavailable()

@@ -33,6 +33,9 @@
  *     RECRUITMENT_OPERATOR_CREDENTIAL_TYPE 没设或空值按 hr_service_license；
  *     写成 hr_service_license / public_employment_registration 以外的值时拒绝启动
  *     （PRODUCTION_RECRUITMENT_OPERATOR_CREDENTIAL_TYPE_INVALID），报错不回显该值。
+ *   - 数字人语音转发 TRTC_LLM_PROXY_ENABLED（默认关）：只许不写 / true / false；为 true 时
+ *     TRTC_LLM_PROXY_KEY 必须合格且不是样值、不与模型密钥相同，KIOSK_PUBLIC_BASE_URL 必须是公网 https 域名。
+ *     否则拒绝启动 —— 开着却没配齐，会话要么建不起来，要么以为有检查其实没有。
  *
  * AI 类配置**不在此列**（2026-09-29 F-11）：OCR_PROVIDER / 百度 OCR 密钥、AI_PROVIDER / 大模型密钥、
  * AIGC_CONTENT_PRODUCER 缺失或不合法时不再拒启动 —— 那会让打印、扫描、支付、两个后台跟着停。
@@ -49,6 +52,7 @@ import {
   recruitmentLockProductionError,
   type RecruitmentLockEnv,
 } from '../recruitment-hosting/deployment-ownership'
+import { trtcLlmProxyEnabled, trtcLlmProxyKey, trtcLlmProxyStartupError, trtcLlmProxySwitchError } from '../trtc/trtc-llm-proxy.config'
 import { evaluateAiPlatform, type AiPlatformState } from './ai-platform-config'
 import { assertProductionTrustProxyHops } from './trust-proxy'
 
@@ -96,6 +100,9 @@ export interface ProductionRuntimeEnv {
   WECHAT_MINIAPP_VPAY_ENV?: string
   WECHAT_MINIAPP_MESSAGE_TOKEN?: string
   WECHAT_MINIAPP_MESSAGE_ENCODING_AES_KEY?: string
+  TRTC_LLM_PROXY_ENABLED?: string
+  TRTC_LLM_PROXY_KEY?: string
+  KIOSK_PUBLIC_BASE_URL?: string
 }
 
 const MIN_JWT_SECRET_LENGTH = 16
@@ -317,6 +324,13 @@ export function assertProductionRuntimeGates(
       'PRODUCTION_TERMINAL_PLANNED_PROVISIONING_UNDECLARED: NODE_ENV=production 时 TERMINAL_PLANNED_PROVISIONING_ENABLED 必须显式为 true|false（滚动部署阶段必须保持 false，全实例升级后才切 true）',
     )
   }
+
+  // 数字人语音转发：默认关，没开的环境这里什么都不做。开着却没配齐就拒绝启动。
+  // 判定在 trtc/trtc-llm-proxy.config.ts（建会话、转发端点、这里同一份）；不在本文件写
+  // env 与 'true' 的比较，理由同上面的招聘锁。
+  const trtcLlmProxyError = trtcLlmProxySwitchError(env) ?? trtcLlmProxyStartupError(env)
+  if (trtcLlmProxyError) throw trtcLlmProxyError
+  if (trtcLlmProxyEnabled(env)) assertNotSampleSecret('TRTC_LLM_PROXY_KEY', trtcLlmProxyKey(env))
 
   // 走到这里说明非 AI 的底线全部满足。AI 类配置只评估、不拒启动（F-11）。
   // 小程序虚拟支付也不在这里拒启动：开关开着但变量缺失、或生产配了沙箱 env，

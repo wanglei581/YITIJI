@@ -47,6 +47,7 @@ import { JobMaterialsController } from '../src/job-materials/job-materials.contr
 import { MaterialsController } from '../src/materials/materials.controller'
 import { MemberMockInterviewController, MockInterviewController } from '../src/mock-interview/mock-interview.controller'
 import { TrtcController } from '../src/trtc/trtc.controller'
+import { TrtcLlmProxyController } from '../src/trtc/trtc-llm-proxy.controller'
 import { HealthController } from '../src/common/health.controller'
 import { KioskSessionController } from '../src/kiosk-session/kiosk-session.controller'
 import { LegalController } from '../src/legal/legal.controller'
@@ -290,7 +291,7 @@ function coverage(): void {
     AiController, AssistantAvailabilityController, ResumeLayoutAdjustController, CareerPlanController, FairVisitPlanController, JobFitController, SelfAssessmentController,
     ResumeReportExportController, KioskAiCapabilitiesController, AdvisorController, MockInterviewController,
     MemberMockInterviewController, ContractReviewController, JobAiController, MemberJobAiSessionsController,
-    MaterialsController, DailyBriefController, TrtcController, JobMaterialsController,
+    MaterialsController, DailyBriefController, TrtcController, TrtcLlmProxyController, JobMaterialsController,
   ] as unknown as Ctor[]
   // 挂了 admin / partner 角色的方法是后台接口（统计、日志、配置），不属于用户侧 AI 使用，不在覆盖范围内。
   const backOffice = (ctor: Ctor, method: string) => {
@@ -338,6 +339,10 @@ function coverage(): void {
     check(`coverage:${ctor.name} 的删除 / 撤回接口全部显式豁免`, blockedDeletes.length === 0, `未豁免：${blockedDeletes.join('、')}`)
   }
   check('coverage:结束语音会话（止损）显式豁免', typeof methodMeta(TrtcController as unknown as Ctor, 'stopSession', AI_USE_EXEMPT_METADATA) === 'string')
+  // 语音转发由腾讯云服务器逐句调用，带不了会员登录与声明：挂 @AiUse 会被守卫 401 / 403 / 503 挡死，语音就哑了。
+  // 暂停、额度、数字人开关改由端点自己判（verify:trtc-llm-proxy 的 [G] 与 [I] 真跑）。
+  check('coverage:语音转发显式豁免、不挂 @AiUse', typeof methodMeta(TrtcLlmProxyController as unknown as Ctor, 'chatCompletions', AI_USE_EXEMPT_METADATA) === 'string'
+    && methodMeta(TrtcLlmProxyController as unknown as Ctor, 'chatCompletions', AI_USE_METADATA) === undefined)
   const providers = (Reflect.getMetadata(MODULE_METADATA.PROVIDERS, AiAccessModule) ?? []) as Array<{ provide?: unknown; useClass?: unknown; useExisting?: unknown }>
   check('wiring:AiAccessGuard 注册为全局守卫（APP_GUARD）', providers.some((p) => p && p.provide === APP_GUARD && (p.useClass === AiAccessGuard || p.useExisting === AiAccessGuard)),
     '没有 APP_GUARD 时守卫只是一个没人调用的类，整套拦截在线上都不生效')

@@ -3,9 +3,12 @@ import { llmNotConfiguredError } from '../ai/llm/llm-failure'
 
 const PROMPT_FIELDS = new Set(['messages', 'system', 'systemprompt', 'systemrole', 'prompt', 'input', 'instructions'])
 
+/** 数字人语音现有的失败提示：配置失效建不了会话、转发时上游没给出可用回答，都用这一句。 */
+export const TRTC_VOICE_UNAVAILABLE_MESSAGE = '实时语音暂时不可用，请使用文字交流'
+
 function invalidConfig(): never {
   // JSON.parse 的原生异常可能摘录 APIKey；不返回、不记录配置正文或解析异常。
-  throw llmNotConfiguredError('实时语音暂时不可用，请使用文字交流')
+  throw llmNotConfiguredError(TRTC_VOICE_UNAVAILABLE_MESSAGE)
 }
 
 /**

@@ -99,6 +99,7 @@ export const AI_USE_ROUTES: readonly AiUseRoute[] = [
   { method: 'POST', path: '/resume/voice/transcribe', kind: 'voice' },
   { method: 'POST', path: '/trtc/session', kind: 'voice' },
   { method: 'POST', path: '/trtc/session/stop', kind: 'exempt' },
+  { method: 'POST', path: '/trtc/llm/chat/completions', kind: 'exempt' },
   { method: 'GET', path: '/assistant/availability', kind: 'read' },
   { method: 'GET', path: '/mock-interviews/availability', kind: 'read' },
 ]

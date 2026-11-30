@@ -510,12 +510,56 @@ function main(): void {
   }
   console.log('  PASS .env.example 未写入真实 COS 桶名')
 
+  assertTrtcLlmProxyCases()
   assertRecruitmentLockCases()
   assertRecruitmentLockCopy()
   assertAdminSelfReportNoticeRendered()
   assertPreflightForceValue()
 
   console.log('\n=== ALL PASS ===')
+}
+
+/** 数字人语音转发：默认关，关着不影响启动；开着没配齐、开关写错都拒绝启动，报错不回显值。 */
+function assertTrtcLlmProxyCases(): void {
+  console.log('\n=== 数字人语音转发（默认关）===')
+  const key = 'a-strong-voice-proxy-key-0123456789abcdef'
+  const on: Env = { ...PROD_OK, TRTC_LLM_PROXY_ENABLED: 'true', TRTC_LLM_PROXY_KEY: key, KIOSK_PUBLIC_BASE_URL: 'https://kiosk.example.com' }
+  for (const value of [undefined, '', '   ', 'false']) {
+    expectAllowed({ ...PROD_OK, TRTC_LLM_PROXY_ENABLED: value }, `开关为 ${JSON.stringify(value ?? '未设置')}：不要求密钥和公网地址，照常启动`)
+  }
+  expectAllowed(on, '开着且配齐：照常启动')
+  expectAllowed({ ...on, KIOSK_PUBLIC_BASE_URL: 'https://kiosk.example.com/some/path' }, '公网地址带路径：只取域名，照常启动')
+  for (const value of ['TRUE', 'True', '1', 'on', 'yes', 'enabled']) {
+    expectRejected({ ...on, TRTC_LLM_PROXY_ENABLED: value }, 'TRTC_LLM_PROXY_SWITCH_INVALID', `开关写成 ${JSON.stringify(value)}：拒绝启动（会被当成没开）`)
+  }
+  for (const [label, value] of [['没配', undefined], ['空串', ''], ['只有空白', '    '], ['太短', 'short-key'], ['中间有空白', `${key} ${key}`], ['含中文', `${key}密钥`]] as const) {
+    expectRejected({ ...on, TRTC_LLM_PROXY_KEY: value }, 'TRTC_LLM_PROXY_KEY_INVALID', `开着但转发密钥${label}：拒绝启动`)
+  }
+  for (const name of ['TRTC_LLM_API_KEY', 'AI_LLM_API_KEY'] as const) {
+    expectRejected({ ...on, [name]: key }, 'TRTC_LLM_PROXY_KEY_REUSED', `转发密钥与模型密钥 ${name} 相同：拒绝启动`)
+  }
+  for (const prefix of ['dev-only-', 'test-', 'replace-with-', 'change-me']) {
+    expectRejected({ ...on, TRTC_LLM_PROXY_KEY: `${prefix}${key}` }, 'PRODUCTION_SAMPLE_SECRET_FORBIDDEN', `转发密钥以样值前缀 ${prefix} 开头：拒绝启动`)
+  }
+  for (const [label, value] of [
+    ['没配', undefined], ['空串', ''], ['不是网址', 'kiosk.example.com'], ['http', 'http://kiosk.example.com'], ['本机', 'https://localhost:3010'],
+    ['本机 IP', 'http://127.0.0.1:3010'], ['内网 IP', 'https://192.168.1.8'], ['IPv6', 'https://[fd00::1]'], ['内网后缀', 'https://kiosk.internal'],
+    ['没有点的主机名', 'https://kiosk'], ['带账号', 'https://user:pass@kiosk.example.com'],
+  ] as const) {
+    expectRejected({ ...on, KIOSK_PUBLIC_BASE_URL: value }, 'TRTC_LLM_PROXY_BASE_URL_INVALID', `开着但公网地址${label}：拒绝启动`)
+  }
+  const samples: Array<[Env, string[]]> = [
+    [{ ...on, TRTC_LLM_PROXY_KEY: 'leak-me' }, ['leak-me']],
+    [{ ...on, TRTC_LLM_API_KEY: key }, [key]],
+    [{ ...on, KIOSK_PUBLIC_BASE_URL: 'https://user:pass@kiosk.example.com' }, ['user:pass', 'kiosk.example.com']],
+    [{ ...on, TRTC_LLM_PROXY_ENABLED: 'key-pasted-into-the-switch' }, ['key-pasted-into-the-switch']],
+  ]
+  for (const [env, values] of samples) {
+    let message = ''
+    try { assertProductionRuntimeGates(env, FONT_OK) } catch (error) { message = error instanceof Error ? error.message : String(error) }
+    if (!message || values.some((value) => message.includes(value))) throw new Error(`拒绝启动的报错不得回显配置的值：${message}`)
+  }
+  console.log('  PASS 拒绝启动的报错只写变量名，不回显密钥与地址')
 }
 
 function assertAdminSelfReportNoticeRendered(): void {
@@ -843,6 +887,14 @@ function assertPreflightForceValue(): void {
     forceVendor,
     '同一份 .env 去掉托管开，--force-value 仍是 vendor_cloud → 预检通过',
     hostingOffPrivate,
+  )
+  // 语音转发：预检用构建产物跑同一道闸门，配错时在备份和重启之前就停下。
+  const voiceProxyOn = `${hostingOffPrivate}TRTC_LLM_PROXY_ENABLED=true\n`
+  expectFail(forceVendor, 'TRTC_LLM_PROXY_KEY_INVALID', '.env 开了语音转发但没配密钥 → 预检失败', [], voiceProxyOn)
+  expectOk(
+    forceVendor,
+    '.env 开了语音转发且密钥、公网地址配齐 → 预检通过',
+    `${voiceProxyOn}TRTC_LLM_PROXY_KEY=a-strong-voice-proxy-key-0123456789abcdef\nKIOSK_PUBLIC_BASE_URL=https://kiosk.example.com\n`,
   )
 }
 

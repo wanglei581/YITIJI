@@ -1,4 +1,4 @@
-import { IsString, MaxLength } from 'class-validator'
+import { IsOptional, IsString, MaxLength } from 'class-validator'
 
 /**
  * POST /member/auth/wx-resignin
@@ -10,4 +10,13 @@ export class WxMiniappResigninDto {
   @IsString()
   @MaxLength(512)
   code!: string
+
+  /**
+   * 客户端要续的那一位会员号。带了就必须是这个微信绑定的账号，否则 401，请本人重新登录。
+   * 不带（旧版小程序）：按这个微信绑定的账号续，行为不变。
+   */
+  @IsOptional()
+  @IsString()
+  @MaxLength(64)
+  expectedEndUserId?: string | null
 }

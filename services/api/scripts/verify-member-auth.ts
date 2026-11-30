@@ -27,6 +27,7 @@
  *  12. 普通 / optional guard / optional resolver 状态矩阵与 session 撤销
  *  13. 注销回执 guard 仅验 JWT，拒绝过期/无效/非 Header token
  *  14. 双向隔离：内部 token 被 EndUserAuthGuard 拒；enduser token 被内部 JwtAuthGuard 拒
+ *  15. 小程序静默续登录只续同一位会员（support/member-wx-resignin-cases.ts）
  */
 import 'dotenv/config'
 import { createHash, randomBytes } from 'node:crypto'
@@ -47,6 +48,7 @@ import { hashPhone } from '../src/common/crypto/phone-identity'
 import { MemberAuthService } from '../src/member-auth/member-auth.service'
 import { MemberQrLoginService } from '../src/member-auth/member-qr-login.service'
 import { PrismaService } from '../src/prisma/prisma.service'
+import { verifyWxResigninSameMember } from './support/member-wx-resignin-cases'
 
 // ── tiny assert helpers ──────────────────────────────────────────────────────
 function pass(msg: string) { console.log(`  ✅ ${msg}`) }
@@ -808,6 +810,13 @@ async function main() {
     try { await internalGuard.canActivate(mockCtx(`Bearer ${memberToken}`)) } catch { rejectedB = true }
     if (rejectedB) pass('内部 JwtAuthGuard 拒绝 enduser token')
     else fail('内部 JwtAuthGuard 未拒绝 enduser token')
+
+    // ── 15. 小程序静默续登录只续同一位会员 ────────────────────────────────────
+    console.log('\n── 15. 微信静默续登录只续同一位 ───────────────────────────────')
+    await verifyWxResigninSameMember({
+      base, prisma, redis, rawRedis, jwt: memberJwt,
+      check: (ok, label) => { if (ok) pass(label); else fail(label) },
+    })
 
   } finally {
     // ── 11. 清理 ──────────────────────────────────────────────────────────────

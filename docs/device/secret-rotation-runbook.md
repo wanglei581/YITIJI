@@ -25,6 +25,7 @@
 | `TENCENT_SMS_SECRET_ID` / `_KEY` | 短信验证码 | `config/production-runtime-gates.ts:41` | T1 | 登录发码实测 + `verify:production-runtime-gates` |
 | `TRTC_SDK_SECRET_KEY` | 音视频（AI 助手小青） | `trtc/trtc.service.ts:39` | T1 | `/assistant` 通话联通实测 |
 | `AI_LLM_API_KEY`（含 `TRTC_LLM_API_KEY`） | 大模型 | `config/production-runtime-gates.ts:116` | T1 | AI 简历/问答真实调用实测 |
+| `TRTC_LLM_PROXY_KEY` | 数字人语音转发（默认关，不用可留空）：腾讯云带着它调我们的转发端点 | `trtc/trtc-llm-proxy.config.ts` | T2 | 换后已经开着的语音会话没有回答（最长到单次时长上限），新开的会话联通实测 |
 | `TENCENT_OCR_SECRET_ID` / `_KEY` | 备用 OCR | 同 gates | T1 | 按启用情况 |
 | `JWT_SECRET` | 登录态签名 | `main.ts:56` 启动门禁 + 各模块 | T2 | 换后旧登录全失效（预期）；重新登录成功 |
 | `TERMINAL_ADMIN_SECRET` | 终端管理鉴权（**曾暴露**） | `terminals/terminals.service.ts:326` | T2 | 后台终端管理操作鉴权通过 |

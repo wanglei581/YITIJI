@@ -5,6 +5,7 @@ const KEYS = {
   // 曾成功登录过、且未主动登出：401 静默补签的准入依据。
   // 不能用「有没有 token」推断——getToken() 在过期时会先清会话，
   // 使「自然过期」与「主动登出」两种状态看起来完全一样。
+  // 值是这一位的会员号：补签只续同一位（旧版本写的是 1，见 utils/auth.js settleResigninMember）。
   RESIGNIN_ELIGIBLE: 'resignin_eligible',
   TOKEN: 'zyd_token',
   USER: 'zyd_user',
