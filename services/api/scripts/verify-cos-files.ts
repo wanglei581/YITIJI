@@ -11,6 +11,8 @@
  *   - 魔数校验:代理上传拒伪装 + 容器判别器(DOCX/doc/MP4/WebM)
  *   - 直传分支:completeUpload 伪装拒收(quarantined+物理删)/超门限跳过嗅探/
  *     一致通过,writeRawUpload 伪装拒收
+ *   - 扫码带走封顶:上传回包、激活后补签、预览地址按 10 分钟封顶(本地与 COS 签名各查一遍),
+ *     不传封顶值的照旧;打印链接仍约 30 分钟
  *
  * Run: pnpm --filter @ai-job-print/api verify:cos:files
  */
@@ -30,6 +32,7 @@ import { AuditService } from '../src/audit/audit.service'
 import { StorageService } from '../src/storage/storage.service'
 import { FilesService, canAccessFile, DIRECT_UPLOAD_SNIFF_MAX_BYTES, type FileRequester } from '../src/files/files.service'
 import { sniffDeclaredMimeMismatch } from '../src/files/content-sniff'
+import { TAKEAWAY_SPEC_SECONDS, takeawayTtlProblem, urlExpiresAtMs } from './support/takeaway-ttl'
 
 let passed = 0
 function pass(msg: string) {
@@ -144,6 +147,49 @@ async function main() {
     const adminDl = await files.getAccessUrl(up.fileId, adminReq, 'attachment')
     ok(adminDl.needsAdminAudit === true, '管理员访问用户文件 → needsAdminAudit=true(应落审计)')
     ok(adminDl.response.url.includes('disposition=attachment'), '下载 URL 带 attachment')
+
+    // ── B2. 扫码带走:下载地址封顶 10 分钟,不传封顶值的照旧 ──────────────
+    console.log('\n[B2] 扫码带走封顶')
+    const asTakeaway = (response: { url: string; expiresAt: string; printFileUrl?: string }) =>
+      ({ signedUrl: response.url, expiresAt: response.expiresAt, printFileUrl: response.printFileUrl })
+    const minutesLeft = (url: string) => (urlExpiresAtMs(url) - Date.now()) / 60_000
+    const cappedPreview = await files.getAccessUrl(up.fileId, memberEu1, 'inline', TAKEAWAY_SPEC_SECONDS)
+    const previewProblem = takeawayTtlProblem(asTakeaway(cappedPreview.response))
+    ok(previewProblem === null, `预览地址按 10 分钟封顶,打印链接仍约 30 分钟(${previewProblem ?? '合格'})`)
+    ok(Math.abs(minutesLeft(selfPreview.response.url) - storage.signTtlSeconds / 60) < 1, '不传封顶值:预览地址仍是存储签名上限')
+    const cappedUpload = await files.upload({
+      buffer: Buffer.from('%PDF-1.4 takeaway ' + sfx), filename: 'takeaway.pdf', mimeType: 'application/pdf',
+      purpose: 'resume_upload', uploaderId: null, endUserId: eu1, downloadUrlMaxTtlSeconds: TAKEAWAY_SPEC_SECONDS,
+    })
+    createdFileIds.push(cappedUpload.fileId)
+    const uploadProblem = takeawayTtlProblem({ signedUrl: cappedUpload.signedUrl, expiresAt: cappedUpload.signedUrlExpiresAt })
+    ok(uploadProblem === null, `上传回包的下载地址按 10 分钟封顶(${uploadProblem ?? '合格'})`)
+    ok(Math.abs(minutesLeft(up.signedUrl) - storage.signTtlSeconds / 60) < 1, '不传封顶值:上传回包仍是存储签名上限')
+    const cappedRow = await prisma.fileObject.findUnique({ where: { id: cappedUpload.fileId } })
+    ok((cappedRow?.expiresAt?.getTime() ?? 0) === (rec?.expiresAt?.getTime() ?? 0)
+      || Math.abs((cappedRow?.expiresAt?.getTime() ?? 0) - (rec?.expiresAt?.getTime() ?? 0)) < 60_000, '封顶只管下载地址,文件保存期限不变')
+    const activated = await files.signActiveDownload(up.fileId, TAKEAWAY_SPEC_SECONDS)
+    const activatedProblem = takeawayTtlProblem({ signedUrl: activated.signedUrl, expiresAt: activated.signedUrlExpiresAt })
+    ok(activatedProblem === null, `激活后补签的下载地址按 10 分钟封顶(${activatedProblem ?? '合格'})`)
+    ok(Math.abs(minutesLeft((await files.signActiveDownload(up.fileId)).signedUrl) - storage.signTtlSeconds / 60) < 1, '不传封顶值:激活后补签仍是存储签名上限')
+
+    // 生产走 COS:同一份文件服务换成假凭证的 COS 后端,只算签名、不发请求。
+    const cosEnv = { TENCENT_COS_SECRET_ID: 'verify-id', TENCENT_COS_SECRET_KEY: 'verify-key', TENCENT_COS_BUCKET: `verify-${sfx}-1250000000`, TENCENT_COS_REGION: 'ap-guangzhou' }
+    const savedEnv = Object.fromEntries([...Object.keys(cosEnv), 'FILE_STORAGE_DRIVER'].map((key) => [key, process.env[key]]))
+    Object.assign(process.env, cosEnv, { FILE_STORAGE_DRIVER: 'cos' })
+    const cosStorage = new StorageService()
+    for (const [key, value] of Object.entries(savedEnv)) { if (value === undefined) delete process.env[key]; else process.env[key] = value }
+    const cosFiles = new FilesService(prisma, audit, cosStorage)
+    await prisma.fileObject.update({ where: { id: cappedUpload.fileId }, data: { bucket: cosEnv.TENCENT_COS_BUCKET } })
+    const cosPreview = await cosFiles.getAccessUrl(cappedUpload.fileId, memberEu1, 'inline', TAKEAWAY_SPEC_SECONDS)
+    ok(cosPreview.response.url.startsWith('https://') && cosPreview.response.url.includes('q-sign-time='), 'COS 后端给的是 COS 预签名地址')
+    const cosPreviewProblem = takeawayTtlProblem(asTakeaway(cosPreview.response))
+    ok(cosPreviewProblem === null, `COS 预览地址按 10 分钟封顶,打印链接仍约 30 分钟(${cosPreviewProblem ?? '合格'})`)
+    const cosActivated = await cosFiles.signActiveDownload(cappedUpload.fileId, TAKEAWAY_SPEC_SECONDS)
+    const cosActivatedProblem = takeawayTtlProblem({ signedUrl: cosActivated.signedUrl, expiresAt: cosActivated.signedUrlExpiresAt })
+    ok(cosActivatedProblem === null, `COS 激活后补签按 10 分钟封顶(${cosActivatedProblem ?? '合格'})`)
+    ok(Math.abs(minutesLeft((await cosFiles.getAccessUrl(cappedUpload.fileId, memberEu1, 'attachment')).response.url) - cosStorage.signTtlSeconds / 60) < 1, 'COS 下载地址不传封顶值:仍是存储签名上限')
+    await prisma.fileObject.update({ where: { id: cappedUpload.fileId }, data: { bucket: 'local-fs' } })
 
     // ── C. 机构文件隔离 ─────────────────────────────────────────────────
     console.log('\n[C] 机构文件隔离')

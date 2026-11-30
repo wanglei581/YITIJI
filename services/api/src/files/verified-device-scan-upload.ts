@@ -58,6 +58,8 @@ export type FileUploadArgs = {
    * 避免会员数据导出按 endUserId 把未付款文件列出来。
    */
   paidExportStaging?: { endUserId: string; expiresAt: Date }
+  /** 只给这次回包里的下载地址封顶（秒）；不改文件保存期限，也不改打印链接。 */
+  downloadUrlMaxTtlSeconds?: number
   /**
    * 渲染前已经写进 AIGC.ProduceID 的编号。传入则作为 FileObject.id，
    * 缺省时在这里生成。只接受 32 位十六进制，和对象键里的文件段一致。

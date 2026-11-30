@@ -66,6 +66,7 @@ import { ResumeReportExportController } from '../src/ai/resume-report-export.con
 import { DiagnosisReportPdfService } from '../src/ai/resume/diagnosis-report-pdf.service'
 import type { ResumeReport } from '../src/ai/interfaces/ai-provider.interface'
 import { RESUME_EXPORT_SERVICE_KEY } from '../src/payment/price-config.seed'
+import { takeawayTtlProblem } from './support/takeaway-ttl'
 
 function pass(m: string) { console.log(`  PASS ${m}`) }
 function fail(m: string): never { console.error(`  FAIL ${m}`); process.exitCode = 1; throw new Error(m) }
@@ -347,6 +348,9 @@ async function main(): Promise<void> {
 
       if (!exported.fileId) fail(`2. [${format}] 未返回 fileId`)
       if (!exported.signedUrl) fail(`2. [${format}] 未返回 signedUrl(400 或空)`)
+      const ttlProblem = takeawayTtlProblem(exported)
+      if (ttlProblem) fail(`2. [${format}] 扫码带走：${ttlProblem}`)
+      pass(`2. [${format}] 扫码带走的下载地址 10 分钟，打印链接仍约 30 分钟`)
 
       const fileRow = await prisma.fileObject.findUnique({ where: { id: exported.fileId } })
       if (!fileRow) fail(`2. [${format}] FileObject 未落库`)
@@ -703,6 +707,9 @@ async function main(): Promise<void> {
         fail(`6g. 失败车道应是权益拒绝，实际 ${httpErrorCode(loserError) ?? (loserError as Error).message}`)
       }
       if (!winner.signedUrl || !winner.printFileUrl) fail('6g. 成功导出没有可用的 signedUrl / printFileUrl')
+      const winnerTtlProblem = takeawayTtlProblem(winner)
+      if (winnerTtlProblem) fail(`6g. 收费导出核销后补签：${winnerTtlProblem}`)
+      pass('6g. 收费导出核销后补签的下载地址 10 分钟，打印链接仍约 30 分钟')
       const winnerIds = [...new Set([winner.fileId, printFileIdOf(winner.printFileUrl)].filter((id): id is string => Boolean(id)))]
       if (winnerIds.length < 1) fail('6g. 成功导出没有 fileId')
       const raceRows = await prisma.fileObject.findMany({
@@ -848,7 +855,7 @@ async function main(): Promise<void> {
         { requireActiveConsent: async () => undefined } as never,
       )
       const exportReport = (taskId: string) => (reportController as unknown as {
-        exportAuthorized: (taskId: string, kind: 'diagnosis_report', requester: { endUserId: string; accessToken: null }, benefitGrantId: string) => Promise<{ fileId: string; signedUrl: string; printFileUrl: string }>
+        exportAuthorized: (taskId: string, kind: 'diagnosis_report', requester: { endUserId: string; accessToken: null }, benefitGrantId: string) => Promise<{ fileId: string; signedUrl: string; expiresAt: string; printFileUrl: string }>
       }).exportAuthorized(taskId, 'diagnosis_report', { endUserId: reportUser.id, accessToken: null }, reportGrant.id)
 
       const reportRace = await withCommitBarrier(2, async () => {
@@ -871,6 +878,9 @@ async function main(): Promise<void> {
       const reportWinner = reportOk[0].status === 'fulfilled' ? reportOk[0].value : null
       const reportLoserError = reportBad[0].status === 'rejected' ? reportBad[0].reason : null
       if (!reportWinner?.signedUrl || !reportWinner.printFileUrl) fail('6h. 成功的诊断导出没有可用 URL')
+      const reportTtlProblem = takeawayTtlProblem(reportWinner)
+      if (reportTtlProblem) fail(`6h. 收费诊断报告核销后补签：${reportTtlProblem}`)
+      pass('6h. 收费诊断报告核销后补签的下载地址 10 分钟，打印链接仍约 30 分钟')
       if (!reportLoserError || !benefitLose(reportLoserError)) {
         fail(`6h. 失败的诊断导出应是权益拒绝，实际 ${httpErrorCode(reportLoserError) ?? (reportLoserError as Error).message}`)
       }

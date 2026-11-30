@@ -18,6 +18,10 @@
 - **服务端持密**：`SecretId` / `SecretKey` 只在 `CosStorageBackend` 内持有；前端只拿短期签名 URL。
 - **短期签名 URL**：所有对外 URL 都是短 TTL 签名 URL（COS 预签名 / 本地 HMAC 代理），
   默认 30 分钟、合规硬上限 30 分钟（`TENCENT_COS_SIGN_URL_EXPIRES_SECONDS` 超过会被 clamp），无永久公开链接。
+- **扫码带走再短一档**：一体机上画成二维码给手机扫的下载地址，服务端另按 10 分钟封顶
+  （`services/api/src/files/signing.ts` 的 `TAKEAWAY_URL_MAX_TTL_SECONDS`；文件寿命或上面的签名上限更短时取更短的）。
+  打印用的 `printFileUrl` 不在此列，仍是 30 分钟。画这种二维码的页面与对应的签发点登记在
+  `verify:ai-artifact-print-url-contract`，新增一处没登记会红。
 
 ---
 

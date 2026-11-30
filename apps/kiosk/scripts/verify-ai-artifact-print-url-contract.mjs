@@ -242,7 +242,7 @@ expectNoMatch(filePreview, /setConvertedUrl\(result\.signedUrl\)/, 'Word 转 PDF
 
 // ── 产物打印链接有效期 30 分钟（9/29 主执行窗口提）────────────────────────────
 // 看完报告、改完参数再点打印常超过 5 分钟；默认 5 分钟会让确认页报「打印链接已过期」。
-// 与打印交接上下文、上传、图片转换的 30 分钟对齐。下载链接不在此列，仍走默认 5 分钟。
+// 与打印交接上下文、上传、图片转换的 30 分钟对齐。下载地址不在此列：扫码带走的另按 10 分钟封顶（见下一节）。
 const signingSource = read('services/api/src/files/signing.ts')
 expectMatch(signingSource, /export const PRINT_ARTIFACT_URL_TTL_MS = 30 \* 60 \* 1000\b/, 'signing.ts 定义产物打印链接有效期 30 分钟')
 const artifactPrintSites = [
@@ -269,6 +269,57 @@ const regressions = walk(path.join(repoRoot, 'services/api/src'))
   .map((file) => path.relative(repoRoot, file))
 if (regressions.length === 0) pass('services/api/src 没有任何打印链接用默认 5 分钟签名（按调用点扫描）')
 else fail(`产物打印链接退回默认有效期：${regressions.join(', ')}`)
+
+// ── 扫码带走的下载地址最长 10 分钟（2026-11-30）───────────────────────────────
+// 一体机上把下载地址画成二维码的地方逐个登记，每处对上服务端的签发点。新加一处没登记就红：
+// 先确认那条地址在服务端按 10 分钟封顶了，再来登记。政策清单是公开内容，不在此列。
+// 时长本身由服务端门禁真跑（verify:print-jobs / cos:files / resume-generate / resume-export-formats /
+// resume-report-export / mock-interview / self-assessment-consent / launch-audit-p5）。
+expectMatch(signingSource, /export const TAKEAWAY_URL_MAX_TTL_SECONDS = 10 \* 60\b/, 'signing.ts 定义扫码带走的下载地址最长 10 分钟')
+const CAPPED_UPLOAD = (createdBy) => new RegExp(`createdBy: '${createdBy}',\\s*downloadUrlMaxTtlSeconds: TAKEAWAY_URL_MAX_TTL_SECONDS,`)
+const CAPPED_RESIGN = /signActiveDownload\(uploaded\.fileId, TAKEAWAY_URL_MAX_TTL_SECONDS\)/
+const TAKEAWAY_SIGNERS = {
+  resumeExport: ['services/api/src/ai/ai.service.ts', [CAPPED_UPLOAD('ai_resume_generate'), CAPPED_RESIGN]],
+  reportExport: ['services/api/src/ai/resume-report-export.controller.ts', [CAPPED_UPLOAD('ai_resume_diagnosis_export'), CAPPED_RESIGN]],
+  selfAssessment: ['services/api/src/ai/resume/self-assessment.service.ts', [CAPPED_UPLOAD('self_assessment')]],
+  interviewReport: ['services/api/src/mock-interview/mock-interview.service.ts', [CAPPED_UPLOAD('mock_interview_report')]],
+  interviewTranscript: ['services/api/src/mock-interview/interview-transcript-print.service.ts', [CAPPED_UPLOAD('mock_interview_transcript')]],
+  previewUrl: ['services/api/src/files/files.controller.ts', [/this\.accessUrl\(id, req, 'inline', TAKEAWAY_URL_MAX_TTL_SECONDS\)/]],
+  printTakeaway: ['services/api/src/print-jobs/print-jobs.service.ts', [/signFileUrl\(fileId, TAKEAWAY_URL_MAX_TTL_SECONDS \* 1000\)/]],
+}
+const TAKEAWAY_QR = {
+  'apps/kiosk/src/components/FilePreviewDialog.tsx :: phoneDownloadUrl': [], // 公共预览弹层，地址由下面各页传入
+  'apps/kiosk/src/pages/resume/ResumeGeneratePreviewPage.tsx :: exported.signedUrl': ['resumeExport'],
+  'apps/kiosk/src/pages/resume/ResumeOptimizePage.tsx :: exported.signedUrl': ['resumeExport', 'reportExport'],
+  'apps/kiosk/src/pages/resume/touch/OptimizeExportView.tsx :: props.exported.signedUrl': ['resumeExport', 'reportExport'],
+  'apps/kiosk/src/pages/resume/components/resume-deliver/ResumeExportResult.tsx :: props.exported.signedUrl': ['resumeExport'],
+  'apps/kiosk/src/pages/resume/components/resume-deliver/ResumeVersionsPanel.tsx :: preview.url': ['previewUrl'],
+  'apps/kiosk/src/pages/resume/components/resume-report/ResumeReportTakeaway.tsx :: exported.signedUrl': ['reportExport'],
+  'apps/kiosk/src/pages/resume/SelfAssessmentFlow.tsx :: printed.signedUrl': ['selfAssessment'],
+  'apps/kiosk/src/pages/interview/useInterviewTakeaway.tsx :: file.signedUrl': ['interviewReport', 'interviewTranscript'],
+  'apps/kiosk/src/pages/print/components/PrintDoneFailed.tsx :: takeaway.qrUrl': ['printTakeaway'],
+}
+const walkTsx = (dir) => fs.readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
+  const full = path.join(dir, entry.name)
+  if (entry.isDirectory()) return walkTsx(full)
+  return entry.name.endsWith('.tsx') && !entry.name.endsWith('.test.tsx') ? [full] : []
+})
+// 两种画法：交给公共预览弹层的 phoneDownloadUrl，和页面自己画的二维码（value 里是下载地址）。
+const takeawayQrIn = (file, source) => [
+  ...[...source.matchAll(/\bphoneDownloadUrl=\{([^}]+)\}/g)].map(([, expression]) => expression),
+  ...[...source.matchAll(/<(?:QRCodeSVG|QRCodeCanvas|SourceUrlQr)\b[^<]*?\bvalue=\{([^}]+)\}/g)]
+    .map(([, expression]) => expression).filter((expression) => /signedUrl|takeaway|download/i.test(expression)),
+].map((expression) => `${file} :: ${expression.trim()}`)
+const drawnQr = [...new Set(walkTsx(path.join(kioskRoot, 'src'))
+  .flatMap((file) => takeawayQrIn(path.relative(repoRoot, file).split(path.sep).join('/'), fs.readFileSync(file, 'utf8'))))].sort()
+expectEqual(takeawayQrIn('x', '<QRCodeSVG size={1} value={row.signedUrl} /><A phoneDownloadUrl={row.url} /><QRCodeSVG value={loginUrl} />').join('；'),
+  'x :: row.url；x :: row.signedUrl', '阳性对照：认得出两种画法的带走二维码，不误收别的二维码')
+expectEqual(drawnQr.filter((site) => !(site in TAKEAWAY_QR)).join('；'), '', '一体机上的带走二维码都已登记服务端签发点')
+expectEqual(Object.keys(TAKEAWAY_QR).filter((site) => !drawnQr.includes(site)).join('；'), '', '登记的带走二维码都还在页面上（没有过期登记）')
+expectEqual(Object.keys(TAKEAWAY_SIGNERS).filter((key) => !Object.values(TAKEAWAY_QR).flat().includes(key)).join('；'), '', '每个带走签发点都有页面在用')
+for (const [file, patterns] of Object.values(TAKEAWAY_SIGNERS)) {
+  for (const pattern of patterns) expectMatch(read(file), pattern, `${path.basename(file)} 的下载地址按扫码带走的 10 分钟封顶`)
+}
 
 if (failures > 0) {
   console.error(`\n❌ ${failures} 项失败 — AI / 求职产物打印 URL 契约未闭环`)

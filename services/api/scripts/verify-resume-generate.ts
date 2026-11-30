@@ -39,6 +39,7 @@ import { MockAiProvider } from '../src/ai/providers/mock.provider'
 import { LlmResumeGenerateService } from '../src/ai/resume/llm-resume-generate.service'
 import { ResumePdfService } from '../src/ai/resume/resume-pdf.service'
 import type { ResumeGenerateInput } from '../src/ai/interfaces/ai-provider.interface'
+import { takeawayTtlProblem } from './support/takeaway-ttl'
 
 function pass(m: string) { console.log(`  PASS ${m}`) }
 function fail(m: string): never { console.error(`  FAIL ${m}`); process.exitCode = 1; throw new Error(m) }
@@ -385,6 +386,9 @@ async function main(): Promise<void> {
     if (!exported.signedUrl.includes('expires=') && !exported.signedUrl.includes('sig=') && !exported.signedUrl.includes('Signature')) {
       fail(`7. signedUrl 非签名 URL: ${exported.signedUrl.slice(0, 80)}`)
     }
+    const exportTtlProblem = takeawayTtlProblem(exported)
+    if (exportTtlProblem) fail(`7. 扫码带走：${exportTtlProblem}`)
+    pass('7. 扫码带走的下载地址 10 分钟，打印链接仍约 30 分钟')
     const fileRow = await prisma.fileObject.findUnique({ where: { id: exported.fileId } })
     if (!fileRow) fail('7. FileObject 未落库')
     // 匿名导出无会员归属,仍走 system_short 短期保存;会员导出在 7b 覆盖账号资产策略。

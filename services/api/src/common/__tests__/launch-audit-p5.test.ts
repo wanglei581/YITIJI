@@ -102,6 +102,31 @@ test('API-05 admin anonymous file access writes required audit before returning 
   assert.deepEqual(calls, ['url', 'audit'])
 })
 
+test('预览地址按扫码带走的 10 分钟封顶，下载接口照旧', async () => {
+  const asked: Array<{ disposition: string; maxTtlSeconds: number | undefined }> = []
+  const files = {
+    getAccessUrl: async (_id: string, _requester: unknown, disposition: string, maxTtlSeconds?: number) => {
+      asked.push({ disposition, maxTtlSeconds })
+      return {
+        response: { fileId: 'file-1', url: '/signed', printFileUrl: '/print', expiresAt: new Date().toISOString(), disposition },
+        record: { purpose: 'resume_upload', ownerType: 'user' },
+        needsAdminAudit: false,
+      }
+    },
+  }
+  const controller = new FilesController(files as never, {} as never, {} as never, {} as never, {} as never)
+  ;(controller as unknown as { resolveRequester: () => Promise<unknown> }).resolveRequester = async () => ({
+    kind: 'member', endUserId: 'member-1',
+  })
+  const req = { headers: {}, ip: '127.0.0.1' } as Request & { requestId?: string }
+  await controller.previewUrl('file-1', req)
+  await controller.downloadUrl('file-1', req)
+  assert.deepEqual(asked, [
+    { disposition: 'inline', maxTtlSeconds: 600 },
+    { disposition: 'attachment', maxTtlSeconds: undefined },
+  ])
+})
+
 test('API-05 legacy admin signed URL also requires audit success', async () => {
   const calls: string[] = []
   const files = {

@@ -23,6 +23,7 @@ import { PrismaService } from '../src/prisma/prisma.service'
 import { openUnpdfDocument } from '../src/common/pdf/pdfjs-document'
 import { StorageService } from '../src/storage/storage.service'
 import { PrintPageCountService } from '../src/print-jobs/print-page-count.service'
+import { takeawayTtlProblem } from './support/takeaway-ttl'
 
 interface UnpdfApi {
   extractText(pdf: unknown, options: { mergePages: boolean }): Promise<{ text: string | string[] }>
@@ -332,6 +333,8 @@ async function main(): Promise<void> {
       headers: { authorization: 'Bearer member-a' },
     })
     fileIds.push(memberResult.fileId)
+    const memberTtlProblem = takeawayTtlProblem(memberResult)
+    assert(memberTtlProblem === null, `诊断报告扫码带走：下载地址 10 分钟、打印链接仍约 30 分钟（${memberTtlProblem ?? '合格'}）`)
     const memberFile = await prisma.fileObject.findUnique({ where: { id: memberResult.fileId } })
     const memberBuffer = await readFile(join(storageDir, memberFile!.storageKey))
     const diagnosisText = await pdfText(memberBuffer)
@@ -360,6 +363,8 @@ async function main(): Promise<void> {
       headers: { authorization: 'Bearer member-a' },
     })
     fileIds.push(changeResult.fileId)
+    const changeTtlProblem = takeawayTtlProblem(changeResult)
+    assert(changeTtlProblem === null, `修改清单扫码带走：下载地址 10 分钟、打印链接仍约 30 分钟（${changeTtlProblem ?? '合格'}）`)
     const changeFile = await prisma.fileObject.findUnique({ where: { id: changeResult.fileId } })
     const changeBuffer = await readFile(join(storageDir, changeFile!.storageKey))
     const changeText = await pdfText(changeBuffer)
@@ -374,6 +379,8 @@ async function main(): Promise<void> {
       headers: { 'x-resume-access-token': anonymousToken },
     })
     fileIds.push(anonymousResult.fileId)
+    const anonymousTtlProblem = takeawayTtlProblem(anonymousResult)
+    assert(anonymousTtlProblem === null, `未登录导出扫码带走：下载地址 10 分钟、打印链接仍约 30 分钟（${anonymousTtlProblem ?? '合格'}）`)
     const anonymousFile = await prisma.fileObject.findUnique({ where: { id: anonymousResult.fileId } })
     const anonymousPathOk = Boolean(
       !anonymousResult.savedToDocuments && anonymousFile?.endUserId === null && anonymousFile.ownerType === 'system' &&

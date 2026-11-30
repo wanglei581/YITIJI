@@ -5,7 +5,7 @@ import { createHash, randomBytes, timingSafeEqual } from 'crypto'
 import { PrismaService } from '../prisma/prisma.service'
 import { AuditService } from '../audit/audit.service'
 import { FilesService } from '../files/files.service'
-import { PRINT_ARTIFACT_URL_TTL_MS, signFileUrl } from '../files/signing'
+import { PRINT_ARTIFACT_URL_TTL_MS, TAKEAWAY_URL_MAX_TTL_SECONDS, signFileUrl } from '../files/signing'
 import { ResumeExtractionService } from '../ai/resume/resume-extraction.service'
 import { MockInterviewLlmService } from './mock-interview-llm.service'
 import { buildQaExcerpts, parseStoredInterviewReport } from './interview-qa-excerpt'
@@ -419,6 +419,7 @@ export class MockInterviewService {
       uploaderId: null,
       endUserId: session.endUserId,
       createdBy: 'mock_interview_report',
+      downloadUrlMaxTtlSeconds: TAKEAWAY_URL_MAX_TTL_SECONDS,
     })
     await this.audit.write({
       actorId: null,
