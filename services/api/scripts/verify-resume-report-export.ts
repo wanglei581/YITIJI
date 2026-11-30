@@ -23,6 +23,8 @@ import { PrismaService } from '../src/prisma/prisma.service'
 import { openUnpdfDocument } from '../src/common/pdf/pdfjs-document'
 import { StorageService } from '../src/storage/storage.service'
 import { PrintPageCountService } from '../src/print-jobs/print-page-count.service'
+import { verifyPreviewUrlTakeaway } from './support/preview-url-takeaway-cases'
+import { takeawayCallers, type TakeawayCallers } from './support/takeaway-callers'
 import { takeawayTtlProblem } from './support/takeaway-ttl'
 
 interface UnpdfApi {
@@ -268,8 +270,10 @@ async function main(): Promise<void> {
     },
   } as unknown as MemberPrivacyService
   const controller = new ResumeReportExportController(ai, pdf, files, jwt as never, redis as never, prisma, audit, privacy)
+  let callers: TakeawayCallers | undefined
 
   try {
+    callers = await takeawayCallers(prisma)
     await prisma.aiResumeResult.deleteMany({ where: { taskId: { in: taskIds } } })
     await prisma.endUser.deleteMany({ where: { id: { in: [userA, userB] } } })
     await prisma.endUser.create({
@@ -359,6 +363,9 @@ async function main(): Promise<void> {
       '诊断 PDF：文字来源与识别置信度印成中文，不印内部键',
     )
 
+    // 一体机「已确认版本」的带走二维码走预览地址：只封一体机的请求，小程序照旧。
+    await verifyPreviewUrlTakeaway({ prisma, files, audit, callers, endUserId: userA, fileId: memberResult.fileId, assert })
+
     const changeResult = await controller.export(memberTask, { kind: 'change_list' }, {
       headers: { authorization: 'Bearer member-a' },
     })
@@ -446,6 +453,7 @@ async function main(): Promise<void> {
     await prisma.aiResumeResult.deleteMany({ where: { taskId: { in: taskIds } } })
     await prisma.fileObject.deleteMany({ where: { id: { in: fileIds } } })
     await prisma.endUser.deleteMany({ where: { id: { in: [userA, userB] } } })
+    await callers?.dispose()
     await prisma.onModuleDestroy()
     await rm(storageDir, { recursive: true, force: true })
   }

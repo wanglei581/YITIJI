@@ -273,6 +273,7 @@ else fail(`产物打印链接退回默认有效期：${regressions.join(', ')}`)
 // ── 扫码带走的下载地址最长 10 分钟（2026-11-30）───────────────────────────────
 // 一体机上把下载地址画成二维码的地方逐个登记，每处对上服务端的签发点。新加一处没登记就红：
 // 先确认那条地址在服务端按 10 分钟封顶了，再来登记。政策清单是公开内容，不在此列。
+// 预览地址小程序也在用，服务端只封已验过终端身份的一体机请求（kioskTakeawayMaxTtlSeconds），所以页面必须带着终端身份去换。
 // 时长本身由服务端门禁真跑（verify:print-jobs / cos:files / resume-generate / resume-export-formats /
 // resume-report-export / mock-interview / self-assessment-consent / launch-audit-p5）。
 expectMatch(signingSource, /export const TAKEAWAY_URL_MAX_TTL_SECONDS = 10 \* 60\b/, 'signing.ts 定义扫码带走的下载地址最长 10 分钟')
@@ -284,7 +285,7 @@ const TAKEAWAY_SIGNERS = {
   selfAssessment: ['services/api/src/ai/resume/self-assessment.service.ts', [CAPPED_UPLOAD('self_assessment')]],
   interviewReport: ['services/api/src/mock-interview/mock-interview.service.ts', [CAPPED_UPLOAD('mock_interview_report')]],
   interviewTranscript: ['services/api/src/mock-interview/interview-transcript-print.service.ts', [CAPPED_UPLOAD('mock_interview_transcript')]],
-  previewUrl: ['services/api/src/files/files.controller.ts', [/this\.accessUrl\(id, req, 'inline', TAKEAWAY_URL_MAX_TTL_SECONDS\)/]],
+  previewUrl: ['services/api/src/files/files.controller.ts', [/this\.accessUrl\(id, req, 'inline', kioskTakeawayMaxTtlSeconds\)/]],
   printTakeaway: ['services/api/src/print-jobs/print-jobs.service.ts', [/signFileUrl\(fileId, TAKEAWAY_URL_MAX_TTL_SECONDS \* 1000\)/]],
 }
 const TAKEAWAY_QR = {
@@ -320,6 +321,30 @@ expectEqual(Object.keys(TAKEAWAY_SIGNERS).filter((key) => !Object.values(TAKEAWA
 for (const [file, patterns] of Object.values(TAKEAWAY_SIGNERS)) {
   for (const pattern of patterns) expectMatch(read(file), pattern, `${path.basename(file)} 的下载地址按扫码带走的 10 分钟封顶`)
 }
+for (const site of Object.keys(TAKEAWAY_QR).filter((key) => TAKEAWAY_QR[key].includes('previewUrl'))) {
+  const file = site.split(' :: ')[0]
+  expectMatch(read(file), /\bfetchTakeawayAccessUrl\(/, `${path.basename(file)} 带着本机终端身份换带走地址`)
+  expectNoMatch(read(file), /\bfetchAccessUrl\(/, `${path.basename(file)} 不用不带终端身份的换取`)
+}
+// 真跑取数层：带走用的那条经终端身份封装发出，普通预览照旧；请求本身一样。
+const assetsModule = { exports: {} }
+const assetsSent = []
+const assetsSender = (via) => async (url, init) => {
+  assetsSent.push(`${via} ${init.method} ${url} ${init.headers.Authorization}`)
+  return { ok: true, json: async () => ({ data: {} }) }
+}
+new Function('require', 'module', 'exports', 'fetch', executable(read('apps/kiosk/src/services/api/memberAssets.ts')))(
+  (id) => ({
+    '../terminalAuth': { terminalAttributedFetch: assetsSender('带终端身份') },
+    './client': { API_BASE_URL: '/api/v1', API_MODE: 'http' },
+  })[id] ?? {},
+  assetsModule, assetsModule.exports, assetsSender('不带'),
+)
+await assetsModule.exports.fetchTakeawayAccessUrl('/files/f1/preview-url', 't1')
+await assetsModule.exports.fetchAccessUrl('/files/f1/preview-url', 't1')
+expectEqual(assetsSent.join('；'),
+  '带终端身份 GET /api/v1/files/f1/preview-url Bearer t1；不带 GET /api/v1/files/f1/preview-url Bearer t1',
+  'fetchTakeawayAccessUrl 经终端身份封装发出，fetchAccessUrl 照旧')
 
 if (failures > 0) {
   console.error(`\n❌ ${failures} 项失败 — AI / 求职产物打印 URL 契约未闭环`)

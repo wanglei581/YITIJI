@@ -22,6 +22,8 @@
   （`services/api/src/files/signing.ts` 的 `TAKEAWAY_URL_MAX_TTL_SECONDS`；文件寿命或上面的签名上限更短时取更短的）。
   打印用的 `printFileUrl` 不在此列，仍是 30 分钟。画这种二维码的页面与对应的签发点登记在
   `verify:ai-artifact-print-url-contract`，新增一处没登记会红。
+  预览地址（`GET /files/:id/preview-url`）小程序也在用：只封已验过终端身份的一体机请求
+  （`services/api/src/files/takeaway-ttl.ts`），小程序和本人手机、电脑上的请求仍是 30 分钟。
 
 ---
 

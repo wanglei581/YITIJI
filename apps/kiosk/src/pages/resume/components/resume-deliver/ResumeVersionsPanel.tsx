@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import type { ResumeConfirmedVersion } from '@ai-job-print/shared'
 import { FilePreviewDialog } from '../../../../components/FilePreviewDialog'
 import { listResumeVersions } from '../../../../services/api'
-import { fetchAccessUrl } from '../../../../services/api/memberAssets'
+import { fetchTakeawayAccessUrl } from '../../../../services/api/memberAssets'
 import { userMessageOf } from '../../../../services/api/userErrorMessage'
 import { formatClock } from './resumeDecisions'
 
@@ -41,7 +41,7 @@ export function ResumeVersionsPanel(props: {
     setOpening(true)
     setOpenError(null)
     try {
-      const access = await fetchAccessUrl(`/files/${encodeURIComponent(item.fileId)}/preview-url`, props.token)
+      const access = await fetchTakeawayAccessUrl(`/files/${encodeURIComponent(item.fileId)}/preview-url`, props.token)
       if (!access.url) {
         setOpenError('这份确认稿没有可用的预览链接，文件可能已到期或被清理')
         return

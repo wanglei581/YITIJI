@@ -41,7 +41,8 @@ import { UploadOptionsDto } from './dto/upload-options.dto'
 import { KioskUploadOptionsDto } from './dto/kiosk-upload-options.dto'
 import { CreateUploadIntentDto } from './dto/create-upload-intent.dto'
 import { UpdateRetentionDto } from './dto/update-retention.dto'
-import { TAKEAWAY_URL_MAX_TTL_SECONDS, signFileUrl, verifyFileSignature, verifyRawUploadSignature } from './signing'
+import { signFileUrl, verifyFileSignature, verifyRawUploadSignature } from './signing'
+import { kioskTakeawayMaxTtlSeconds } from './takeaway-ttl'
 import { readClientDeclaration } from '../common/privacy/client-declaration'
 import type {
   FilePurpose,
@@ -248,23 +249,23 @@ export class FilesController {
     return this.accessUrl(id, req, 'attachment')
   }
 
-  /** 一体机「已确认版本」把这条地址画成二维码带走，所以按带走的有效期封顶；打印链接不受影响。 */
+  /** 一体机「已确认版本」把这条地址画成二维码带走：一体机的请求按带走的有效期封顶，小程序等其它请求照旧；打印链接不受影响。 */
   @Get(':id/preview-url')
   async previewUrl(@Param('id') id: string, @Req() req: ReqLike): Promise<ApiResponse<FileAccessUrlResponse>> {
-    return this.accessUrl(id, req, 'inline', TAKEAWAY_URL_MAX_TTL_SECONDS)
+    return this.accessUrl(id, req, 'inline', kioskTakeawayMaxTtlSeconds)
   }
 
   private async accessUrl(
     id: string,
     req: ReqLike,
     disposition: 'inline' | 'attachment',
-    maxTtlSeconds?: number,
+    maxTtlSeconds?: () => Promise<number | undefined>,
   ): Promise<ApiResponse<FileAccessUrlResponse>> {
     const requester = await this.resolveRequester(req)
     if (!requester) {
       throw new UnauthorizedException({ error: { code: 'AUTH_REQUIRED', message: '需登录后访问文件' } })
     }
-    const { response, record } = await this.files.getAccessUrl(id, requester, disposition, maxTtlSeconds)
+    const { response, record } = await this.files.getAccessUrl(id, requester, disposition, await maxTtlSeconds?.())
     // 合规(CLAUDE.md §11):管理员访问用户文件必须记录审计日志。
     if (requester.kind === 'user' && requester.role === 'admin') {
       await this.audit.writeRequired(this.prisma, {
