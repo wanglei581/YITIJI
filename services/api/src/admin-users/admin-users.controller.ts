@@ -7,6 +7,7 @@ import { CurrentUser, type AuthedUser } from '../common/decorators/current-user.
 import { Roles } from '../common/decorators/roles.decorator'
 import { JwtAuthGuard } from '../common/guards/jwt-auth.guard'
 import { RolesGuard } from '../common/guards/roles.guard'
+import { containsCnMobile, phoneInUrlRejected } from '../common/privacy/phone-in-url'
 import { AdminUsersService } from './admin-users.service'
 import type { AdminUserAuditContext, AdminUserListQuery } from './admin-users.types'
 import { ChangeAdminUserStatusDto } from './dto/change-admin-user-status.dto'
@@ -40,12 +41,26 @@ function auditContextOf(admin: AuthedUser, request: AuditRequest): AdminUserAudi
   }
 }
 
+function serviceQueryOf(input: ListAdminUsersDto): AdminUserListQuery {
+  return {
+    closure: input.closure,
+    page: input.page,
+    pageSize: input.pageSize,
+    keyword: input.keyword,
+    phone: input.phone,
+    enabled: input.enabled === undefined ? undefined : input.enabled === 'true',
+    registeredFrom: input.registeredFrom,
+    registeredTo: input.registeredTo,
+  }
+}
+
 @Controller('admin/users')
 @UseGuards(JwtAuthGuard, RolesGuard)
 @Roles('admin')
 export class AdminUsersController {
   constructor(private readonly service: AdminUsersService, private readonly closures: MemberClosureService) {}
 
+  /** @deprecated 列表改走 POST /admin/users/search，条件放请求体。旧入口再留一个版本，带手机号的一律拒绝。 */
   @Get()
   @Header('Cache-Control', 'no-store')
   async list(
@@ -53,17 +68,19 @@ export class AdminUsersController {
     @CurrentUser() admin: AuthedUser,
     @Req() request: AuditRequest,
   ) {
-    const serviceQuery: AdminUserListQuery = {
-      closure: query.closure,
-      page: query.page,
-      pageSize: query.pageSize,
-      keyword: query.keyword,
-      phone: query.phone,
-      enabled: query.enabled === undefined ? undefined : query.enabled === 'true',
-      registeredFrom: query.registeredFrom,
-      registeredTo: query.registeredTo,
-    }
-    return this.service.list(serviceQuery, auditContextOf(admin, request))
+    if (query.phone !== undefined || containsCnMobile(query.keyword)) throw phoneInUrlRejected()
+    return this.service.list(serviceQueryOf(query), auditContextOf(admin, request))
+  }
+
+  @Post('search')
+  @HttpCode(HttpStatus.OK)
+  @Header('Cache-Control', 'no-store')
+  async search(
+    @Body() body: ListAdminUsersDto,
+    @CurrentUser() admin: AuthedUser,
+    @Req() request: AuditRequest,
+  ) {
+    return this.service.list(serviceQueryOf(body), auditContextOf(admin, request))
   }
 
   @Post(':endUserId/closure')

@@ -9,9 +9,12 @@
  *   5. revoke 只改状态为 revoked，不删除记录；二次 revoke 幂等拒绝。
  *   6. grant/revoke 均写 AuditLog，payload 不含明文手机号。
  *   7. Admin controller 带 JwtAuthGuard + RolesGuard + @Roles('admin')。
+ *   8. 接口层：手机号只在请求体（POST users/search）；旧的 GET users 再留一个版本，只回明确的拒绝原因；
+ *      响应、日志、错误信息、审计里没有完整手机号。
  */
 import 'dotenv/config'
 import 'reflect-metadata'
+import assert from 'node:assert/strict'
 import { randomUUID } from 'crypto'
 import { rmSync } from 'fs'
 import { createClient } from '@libsql/client'
@@ -26,6 +29,7 @@ import { MemberBenefitsService } from '../src/member-benefits/member-benefits.se
 import { AdminMemberBenefitsController } from '../src/member-benefits/admin-member-benefits.controller'
 import { AdminMemberBenefitsService } from '../src/member-benefits/admin-member-benefits.service'
 import type { AuthedUser } from '../src/common/decorators/current-user.decorator'
+import { phonePattern, startPhoneSearchApp } from './support/admin-phone-search-http'
 
 const fallbackDbName = process.env['DATABASE_URL'] ? null : `verify-benefits-admin-${randomUUID().slice(0, 8)}.db`
 if (fallbackDbName) process.env['DATABASE_URL'] = `file:./prisma/${fallbackDbName}`
@@ -112,6 +116,8 @@ async function main() {
     } else fail(`1a. 搜索结果异常：${JSON.stringify(search)}`)
     if (!JSON.stringify(search).includes(phone)) pass('1b. 搜索响应不含明文手机号')
     else fail('1b. 搜索响应泄露明文手机号')
+
+    await verifyPhoneSearchHttp({ prisma, service: adminBenefits, adminId, endUserId, phone, direct: search })
 
     // 2. 发放权益。
     const granted = await adminBenefits.grant(admin, {
@@ -201,6 +207,112 @@ async function main() {
   }
 
   console.log('\nALL PASS')
+}
+
+/** 8. 接口层：手机号只在请求体；查到什么、留什么痕不变；旧 GET 入口明确拒绝；响应、日志、审计没有完整手机号。 */
+async function verifyPhoneSearchHttp(args: {
+  prisma: PrismaService
+  service: AdminMemberBenefitsService
+  adminId: string
+  endUserId: string
+  phone: string
+  direct: unknown
+}): Promise<void> {
+  const { prisma, service, adminId, endUserId, phone, direct } = args
+  let current: Pick<AdminMemberBenefitsService, 'searchEndUsersByPhone'> = service
+  let searched = 0
+  const app = await startPhoneSearchApp({
+    controllers: [AdminMemberBenefitsController],
+    providers: [{
+      provide: AdminMemberBenefitsService,
+      useValue: {
+        searchEndUsersByPhone: (...input: Parameters<AdminMemberBenefitsService['searchEndUsersByPhone']>) => {
+          searched += 1
+          return current.searchEndUsersByPhone(...input)
+        },
+      },
+    }],
+    prisma,
+    adminId,
+  })
+  const url = '/admin/member-benefits/users/search'
+  const leaked = phonePattern(phone)
+  // 没注册过的号：换个号段，其余位沿用本次夹具的随机号。
+  const missPhone = `199${phone.slice(3)}`
+  const audits = () => prisma.auditLog.findMany({ where: { actorId: adminId, action: 'member_benefit.search' }, orderBy: { createdAt: 'asc' } })
+  try {
+    const before = (await audits()).length
+    const hit = await app.send('POST', url, { json: { phone } })
+    assert.deepEqual([hit.status, hit.cacheControl, hit.body.success], [200, 'no-store', true])
+    assert.deepEqual(hit.body.data, JSON.parse(JSON.stringify(direct)), '返回字段应与改入口之前一致')
+    const miss = await app.send('POST', url, { json: { phone: missPhone } })
+    assert.deepEqual([miss.status, miss.body.data], [200, { items: [] }])
+    assert.deepEqual(
+      (await audits()).slice(before)
+        .map((row) => ({ targetType: row.targetType, targetId: row.targetId, payload: JSON.parse(row.payloadJson) as { matched: boolean } }))
+        .sort((left, right) => Number(right.payload.matched) - Number(left.payload.matched)),
+      [
+        { targetType: 'EndUser', targetId: endUserId, payload: { phoneMasked: `${phone.slice(0, 3)}****${phone.slice(-4)}`, matched: true } },
+        { targetType: 'EndUser', targetId: null, payload: { phoneMasked: `199****${phone.slice(-4)}`, matched: false } },
+      ],
+    )
+    pass('8a. POST 请求体按手机号查人：返回字段不变、禁缓存；查到和查不到都按原口径留痕')
+
+    const beforeRejected = (await audits()).length
+    for (const [label, json] of [
+      ['没给手机号', {}],
+      ['多打了一位', { phone: `${phone}0` }],
+      ['带空格', { phone: ` ${phone}` }],
+      ['不是文本', { phone: Number(phone) }],
+      ['带了未登记的字段', { phone, mobile: phone }],
+    ] as const) {
+      const reply = await app.send('POST', url, { json })
+      assert.deepEqual([reply.status, reply.body.error?.code], [400, 'VALIDATION_FAILED'], label)
+      assert.doesNotMatch(reply.raw, leaked, `${label}：错误响应带出了手机号`)
+    }
+    // 解析报错的原文会带着请求体片段（阳性对照在前），响应和日志都不能照搬它。
+    assert.throws(() => JSON.parse(`[x${phone}]`), leaked)
+    const broken = await app.send('POST', url, { text: `[x${phone}]` })
+    assert.equal(broken.status, 400)
+    assert.doesNotMatch(broken.raw, leaked, '请求体不是合法 JSON：错误响应带出了手机号')
+    assert.equal((await app.send('POST', url, { as: null, json: { phone } })).status, 401)
+    const partner = await app.send('POST', url, { as: 'partner', json: { phone } })
+    assert.deepEqual([partner.status, partner.body.error?.code], [403, 'AUTH_ROLE_FORBIDDEN'])
+    assert.deepEqual([(await audits()).length, searched], [beforeRejected, 2])
+    pass('8b. POST 拒绝口径不变，未登录 401、非管理员 403；被拒的不查库不留痕，错误响应不带手机号')
+
+    for (const query of [`?phone=${phone}`, `?phone=${encodeURIComponent(`+86 ${phone}`)}`, '']) {
+      const reply = await app.send('GET', `/admin/member-benefits/users${query}`)
+      assert.deepEqual([reply.status, reply.body.error?.code], [400, 'PHONE_IN_URL_REJECTED'])
+      assert.match(reply.body.error?.message ?? '', /手机号不再放进网址，请刷新页面/)
+      assert.doesNotMatch(reply.raw, leaked)
+    }
+    assert.equal((await app.send('GET', `/admin/member-benefits/users?phone=${phone}`, { as: null })).status, 401)
+    assert.equal((await app.send('GET', `/admin/member-benefits/users?phone=${phone}`, { as: 'partner' })).status, 403)
+    assert.deepEqual([(await audits()).length, searched], [beforeRejected, 2])
+    pass('8c. 旧 GET 入口只回 400 与明确原因，不查库不留痕')
+
+    current = { searchEndUsersByPhone: async () => { throw new Error(`查询失败 ${phone}`) } }
+    const crashed = await app.send('POST', url, { json: { phone } })
+    assert.equal(crashed.status, 500)
+    assert.doesNotMatch(crashed.raw, leaked)
+    current = new AdminMemberBenefitsService(prisma, new AuditService({
+      auditLog: { create: async (input: unknown) => { throw new Error(`审计写入失败 ${JSON.stringify(input)}`) } },
+    } as unknown as PrismaService))
+    assert.equal((await app.send('POST', url, { json: { phone } })).status, 200)
+    const logs = app.logs()
+    for (const marker of ['status=400 code=PHONE_IN_URL_REJECTED', 'status=400 code=VALIDATION_FAILED', 'status=500', 'Audit write failed (action=member_benefit.search']) {
+      assert.ok(logs.includes(marker), `阳性对照缺失，日志里应有：${marker}`)
+    }
+    assert.doesNotMatch(logs, leaked, '日志里出现了完整手机号')
+    for (const row of await audits()) {
+      assert.doesNotMatch(JSON.stringify(row), leaked, '审计里出现了完整手机号')
+      assert.equal(JSON.stringify(row).includes(missPhone), false)
+    }
+    pass('8d. 报错、日志、审计里没有完整手机号（阳性对照：这些请求的失败日志确实收到了）')
+  } finally {
+    await app.close()
+  }
 }
 
 main().catch((error: unknown) => {

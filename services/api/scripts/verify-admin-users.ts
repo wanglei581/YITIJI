@@ -15,6 +15,8 @@
  * 现在补齐该 P1 能力，只读边界随之挪到 **disable / restore 两条写路径**：
  * 除这两条外，controller 仍不得出现任何写方法，且这两条必须写审计、必须要求
  * 非空 reason、必须同事务改 status + statusChangedAt。边界是挪位置，不是撤掉。
+ * 2026-11-30：列表改走 POST /admin/users/search，条件放请求体，手机号不进网址。
+ * 它只读不写，不算写路径；旧的 GET 列表再留一个版本，带手机号的一律拒绝并说明原因。
  *
  * Run: pnpm --filter @ai-job-print/api verify:admin-users
  */
@@ -24,7 +26,7 @@ import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { readFileSync, rmSync } from 'node:fs'
 import { createClient } from '@libsql/client'
-import { GUARDS_METADATA, HEADERS_METADATA, METHOD_METADATA } from '@nestjs/common/constants'
+import { GUARDS_METADATA, HEADERS_METADATA, METHOD_METADATA, PATH_METADATA } from '@nestjs/common/constants'
 import { RequestMethod } from '@nestjs/common'
 import { PrismaService } from '../src/prisma/prisma.service'
 import { AuditService } from '../src/audit/audit.service'
@@ -37,6 +39,7 @@ import { AdminUsersService } from '../src/admin-users/admin-users.service'
 import type { AdminUserAuditContext } from '../src/admin-users/admin-users.types'
 import { ListAdminUsersDto } from '../src/admin-users/dto/list-admin-users.dto'
 import type { AuthedUser } from '../src/common/decorators/current-user.decorator'
+import { verifyAdminUsersPhoneSearch } from './support/admin-users-phone-search-cases'
 
 if (process.env['NODE_ENV'] === 'production') throw new Error('verify:admin-users 禁止在 production 环境运行')
 const fallbackDbName = `verify-admin-users-${randomUUID().slice(0, 8)}.db`
@@ -232,7 +235,7 @@ async function main(): Promise<void> {
       socket: { remoteAddress: '127.0.0.3' },
       requestId: controllerContext.requestId,
     } as unknown as Parameters<AdminUsersController['list']>[2]
-    await controller.list(Object.assign(new ListAdminUsersDto(), { phone }), admin, request)
+    await controller.search(Object.assign(new ListAdminUsersDto(), { phone }), admin, request)
     const controllerAudit = await prisma.auditLog.findFirst({
       where: { requestId: controllerContext.requestId.slice(0, 128) },
     })
@@ -469,6 +472,7 @@ async function main(): Promise<void> {
     assert.equal(anonItem?.enabled, false)
     pass('列表响应带回真实 status，UI 不必用 !enabled 猜测可恢复性')
 
+    await verifyAdminUsersPhoneSearch({ prisma, service, adminId, endUserId, nickname: '验证会员甲', phone, pass })
     verifyControllerMetadata()
     verifyContractParity()
   } finally {
@@ -532,10 +536,11 @@ async function createActivityCapFixtures(
   })
 }
 
-/** 每个 handler 期望的 HTTP 动词。GET 之外的一律视为写路径，见下方写边界断言。 */
+/** 每个 handler 期望的 HTTP 动词。GET 之外的一律视为写路径（只读的 search 除外），见下方写边界断言。 */
 const EXPECTED_ROUTE_VERBS: Record<string, number> = {
   closure: RequestMethod.POST,
   list: RequestMethod.GET,
+  search: RequestMethod.POST,
   getDetail: RequestMethod.GET,
   disable: RequestMethod.POST,
   restore: RequestMethod.POST,
@@ -550,7 +555,7 @@ function verifyControllerMetadata(): void {
 
   const prototype = AdminUsersController.prototype as unknown as Record<string, unknown>
   const methods = Object.getOwnPropertyNames(prototype).filter((name) => name !== 'constructor')
-  assert.deepEqual(methods.sort(), ['closure', 'disable', 'getDetail', 'list', 'restore'])
+  assert.deepEqual(methods.sort(), ['closure', 'disable', 'getDetail', 'list', 'restore', 'search'])
   for (const name of methods) {
     assert.equal(
       Reflect.getMetadata(METHOD_METADATA, prototype[name] as object),
@@ -561,11 +566,13 @@ function verifyControllerMetadata(): void {
     assert.ok(headers.some((header) => header.name.toLowerCase() === 'cache-control' && header.value === 'no-store'))
   }
 
+  assert.equal(Reflect.getMetadata(PATH_METADATA, prototype['search'] as object), 'search')
+
   // 写边界：允许 closure / disable / restore 三条。想加第三条写路径必须先改这里，
   // 顺带被迫回答「它写不写审计、要不要 reason」——这就是这条断言存在的意义。
-  const writeMethods = methods.filter((name) => EXPECTED_ROUTE_VERBS[name] !== RequestMethod.GET)
+  const writeMethods = methods.filter((name) => name !== 'search' && EXPECTED_ROUTE_VERBS[name] !== RequestMethod.GET)
   assert.deepEqual(writeMethods.sort(), ['closure', 'disable', 'restore'])
-  pass('Controller 暴露 2 个 GET + closure/disable/restore 三条写路径，动词与禁缓存头均正确')
+  pass('Controller 暴露 2 个 GET + 只读的 POST search + closure/disable/restore 三条写路径，动词与禁缓存头均正确')
 }
 
 function verifyContractParity(): void {
